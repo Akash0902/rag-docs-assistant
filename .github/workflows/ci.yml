@@ -1,6 +1,5 @@
 name: Application CI
 on:
-  pull_request:
   push:
     branches: [feature, main]
   workflow_dispatch:
@@ -166,7 +165,10 @@ jobs:
       - name: Build Linux images
         run: |
           for target in api chat; do
-            docker build --target "$target" -t "docs-$target:test" .
+            docker build --platform linux/amd64 --target "$target" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              -t "docs-$target:test" .
           done
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -186,17 +188,32 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: release
-        name: Publish by commit and record digests
+        name: Publish and verify API and chat tags on GHCR
+        shell: bash
         run: |
+          set -euo pipefail
           for target in api chat; do
             repo="ghcr.io/${GITHUB_REPOSITORY,,}-$target"
             image="$repo:$GITHUB_REF_NAME-$GITHUB_SHA"
-            docker tag "docs-$target:test" "$image"
-            docker push "$image"
-            digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -F "$repo@sha256:" | head -1)
-            test -n "$digest"
-            echo "$target=$digest" >> "$GITHUB_OUTPUT"
-            echo "$target $digest" >> "$GITHUB_STEP_SUMMARY"
+            local_image="docs-$target:test"
+            expected=$(docker image inspect --format '{{.Id}}' "$local_image")
+            echo "::notice::Publishing $image for linux/amd64"
+            docker tag "$local_image" "$image"
+            log="$RUNNER_TEMP/push-$target.log"
+            if ! docker image push --platform linux/amd64 "$image" 2>&1 | tee "$log"; then
+              echo "::error::Push failed for $image. Check this package's Manage Actions access and the registry error above."
+              exit 1
+            fi
+            digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$log" | tail -1)
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::No confirmed digest for $image"; exit 1; }
+            echo "Verifying $image"
+            docker pull --platform linux/amd64 "$image"
+            actual=$(docker image inspect --format '{{.Id}}' "$image")
+            [[ "$expected" == "$actual" ]] || { echo "::error::Tag differs from scanned $target image"; exit 1; }
+            docker pull --platform linux/amd64 "$repo@$digest"
+            [[ "$(docker image inspect --format '{{.Id}}' "$repo@$digest")" == "$expected" ]] || { echo "::error::Digest differs from scanned $target image"; exit 1; }
+            echo "$target=$repo@$digest" >> "$GITHUB_OUTPUT"
+            echo "Verified $image — $repo@$digest" >> "$GITHUB_STEP_SUMMARY"
           done
 
   infrastructure:
