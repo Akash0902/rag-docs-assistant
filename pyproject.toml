@@ -4,9 +4,6 @@ version = "0.1.0"
 description = "RAG-powered internal DevOps documentation assistant"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "langchain>=1,<2",
-    "langchain-core>=1,<2",
-    "langchain-text-splitters>=1,<2",
     "onnxruntime>=1.20,<2",
     "huggingface-hub>=0.26,<2",
     "tokenizers>=0.20,<1",
@@ -19,7 +16,6 @@ dependencies = [
 backend = [
     "fastapi>=0.115,<1",
     "uvicorn>=0.34,<1",
-    "langchain-groq>=1,<2",
     "slowapi>=0.1.9,<0.2",
     "prometheus-client>=0.21,<1",
 ]

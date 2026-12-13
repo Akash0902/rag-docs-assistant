@@ -109,38 +109,53 @@ def validate_text(model, text: str, *, chunk: bool = False) -> None:
         raise InputError("Chunk exceeds the configured 200-token budget.")
 
 
+def split_document(text, tokenizer):
+    """Pack paragraphs into token-limited excerpts, retaining original source text."""
+    from collections import deque
+
+    def units(value, separators):
+        size = token_count(tokenizer, value)
+        if size < CHUNK_SIZE or not separators:
+            yield value, size
+            return
+        sep, *rest = separators
+        if not sep:
+            for char in value:
+                yield char, token_count(tokenizer, char)
+            return
+        for index, part in enumerate(value.split(sep)):
+            segment = (sep if index else "") + part
+            if segment:
+                yield from units(segment, rest)
+
+    window = deque()
+    total = 0
+    for part, size in units(text, ("\n\n", "\n", " ", "")):
+        if total + size > CHUNK_SIZE:
+            excerpt = "".join(item for item, _ in window).strip()
+            if excerpt:
+                yield excerpt
+            while window and (total > CHUNK_OVERLAP or total + size > CHUNK_SIZE):
+                total -= window.popleft()[1]
+        window.append((part, size))
+        total += size
+    excerpt = "".join(item for item, _ in window).strip()
+    if excerpt:
+        yield excerpt
+
+
 def make_chunks(directory: Path, model) -> list[Chunk]:
-    from langchain_core.document_loaders import BaseLoader
-    from langchain_core.documents import Document
-    from langchain_text_splitters import RecursiveCharacterTextSplitter
-
-    class TextLoader(BaseLoader):
-        """Minimal UTF-8 loader built on the maintained LangChain core API."""
-
-        def __init__(self, path: Path):
-            self.path = path
-
-        def lazy_load(self):
-            yield Document(page_content=self.path.read_text(encoding="utf-8-sig"))
-
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP,
-        length_function=lambda text: token_count(model.tokenizer, text),
-        separators=["\n\n", "\n", " ", ""],
-    )
     result = []
     for path in document_files(directory):
         source = path.relative_to(directory).as_posix()
-        for doc in TextLoader(path).load():
-            for position, text in enumerate(splitter.split_text(doc.page_content)):
-                if not text.strip():
-                    continue
-                validate_text(model, text, chunk=True)
-                document_id, chunk_id = stable_ids(source, position)
-                result.append(Chunk(source, document_id, chunk_id, text, position,
-                                    token_count(model.tokenizer, text)))
-                if len(result) > MAX_CHUNKS:
-                    raise InputError("Corpus exceeds the chunk limit.")
+        content = path.read_text(encoding="utf-8-sig")
+        for position, text in enumerate(split_document(content, model.tokenizer)):
+            validate_text(model, text, chunk=True)
+            document_id, chunk_id = stable_ids(source, position)
+            result.append(Chunk(source, document_id, chunk_id, text, position,
+                                token_count(model.tokenizer, text)))
+            if len(result) > MAX_CHUNKS:
+                raise InputError("Corpus exceeds the chunk limit.")
     if not result:
         raise InputError("Corpus has no nonempty chunks; existing index was not modified.")
     return result
@@ -306,7 +321,6 @@ def evaluate(client, settings: Settings, model) -> dict:
 
 def preflight(settings: Settings, model) -> dict:
     versions = {n: importlib.metadata.version(n) for n in (
-        "langchain", "langchain-core", "langchain-text-splitters",
         "onnxruntime", "tokenizers", "huggingface-hub", "numpy", "qdrant-client")}
     vector = encode(model, ["Check Kubernetes deployment health."], 1)[0]
     # A dedicated temporary in-memory probe, never writes to the configured collection.

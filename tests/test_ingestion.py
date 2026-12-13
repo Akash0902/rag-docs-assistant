@@ -16,6 +16,7 @@ from ingestion.ingest import (
     index_documents,
     open_client,
     retrieve,
+    split_document,
     stable_ids,
     validate_text,
 )
@@ -48,6 +49,19 @@ class FakeModel:
 
 
 class UnitTests(unittest.TestCase):
+    def test_overlapping_source_excerpts(self):
+        words = [str(i) for i in range(370)]
+        text = " ".join(words)
+        excerpts = list(split_document(text, FakeTokenizer()))
+        self.assertEqual([item.split() for item in excerpts],
+                         [words[:200], words[160:360], words[320:]])
+        self.assertTrue(all(item in text for item in excerpts))
+
+    def test_blank_and_unicode(self):
+        self.assertEqual(list(split_document("  ", FakeTokenizer())), [])
+        text = "मराठी docs\n\nCheck logs"
+        self.assertEqual(list(split_document(text, FakeTokenizer())), [text])
+
     def test_ids_stable_and_unique(self):
         self.assertEqual(stable_ids("docker.md", 0), stable_ids("docker.md", 0))
         self.assertNotEqual(stable_ids("docker.md", 0)[1], stable_ids("docker.md", 1)[1])
@@ -109,7 +123,7 @@ class UnitTests(unittest.TestCase):
                 document_files(root)
 
     def test_persistent_index_reconciliation(self):
-        # Real Qdrant and LangChain splitter, fake deterministic embeddings.
+        # Real Qdrant and local splitter, fake deterministic embeddings.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             docs = root / "docs"
