@@ -1,0 +1,27 @@
+grafana:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    serviceMonitorSelector:
+      matchLabels:
+        release: observability
+    serviceMonitorNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
+    ruleSelector:
+      matchLabels:
+        release: observability
+    remoteWrite:
+      - url: https://REPLACE_WITH_METRICS_HOST/api/prom/push
+        basicAuth:
+          username:
+            name: grafana-write
+            key: username
+          password:
+            name: grafana-write
+            key: token
+        writeRelabelConfigs:
+          - sourceLabels: [__name__]
+            regex: 'rag_.*'
+            action: keep

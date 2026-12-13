@@ -1,0 +1,43 @@
+services:
+  api:
+    image: ${API_IMAGE:-rag-api:local}
+    platform: linux/amd64
+    build:
+      context: .
+      target: api
+    environment:
+      APP_API_KEY: ${APP_API_KEY:?Set APP_API_KEY in .env}
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY in .env}
+      GROQ_PROMPT_USD_PER_MILLION: ${GROQ_PROMPT_USD_PER_MILLION:-}
+      GROQ_COMPLETION_USD_PER_MILLION: ${GROQ_COMPLETION_USD_PER_MILLION:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+      RAG_SIMILARITY_THRESHOLD: ${RAG_SIMILARITY_THRESHOLD:?Set the calibrated threshold in .env}
+    volumes:
+      - index:/data
+      - models:/models
+      - ./docs:/srv/app/docs:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 3m
+      retries: 12
+  chat:
+    image: ${CHAT_IMAGE:-rag-chat:local}
+    platform: linux/amd64
+    build:
+      context: .
+      target: chat
+    environment:
+      APP_API_KEY: ${APP_API_KEY:?Set APP_API_KEY in .env}
+      RAG_API_ENDPOINT: http://api:8000/ask
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8501:8501"
+volumes:
+  index:
+  models:

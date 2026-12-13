@@ -1,0 +1,260 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: One-time AWS access and Terraform state for the RAG Docker host
+Parameters:
+  ReleaseBranch:
+    Type: String
+    Default: feature
+    AllowedValues: [feature, main]
+    Description: Only this branch can assume the project roles
+  GitHubRepository:
+    Type: String
+    Description: Exact GitHub owner/repo or owner@ownerID/repo@repoID, matching the OIDC subject
+    AllowedPattern: '[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?'
+  EnableEks:
+    Type: String
+    Default: 'no'
+    AllowedValues: ['yes', 'no']
+  CreateProvider:
+    Type: String
+    AllowedValues: ['yes', 'no']
+    Default: 'yes'
+    Description: Select no if token.actions.githubusercontent.com already exists in IAM
+Conditions:
+  WithEks: !Equals [!Ref EnableEks, 'yes']
+  NeedsProvider: !Equals [!Ref CreateProvider, 'yes']
+Resources:
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Condition: NeedsProvider
+    DeletionPolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  State:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  Runner:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - NeedsProvider
+                - !Ref GitHub
+                - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepository}:ref:refs/heads/${ReleaseBranch}'
+      Policies:
+        - PolicyName: TerraformHost
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt State.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub '${State.Arn}/rag-docs/terraform.tfstate'
+                  - !Sub '${State.Arn}/rag-docs/terraform.tfstate.tflock'
+              - Effect: Allow
+                Action: s3:DeleteObject
+                Resource: !Sub '${State.Arn}/rag-docs/terraform.tfstate.tflock'
+              - Effect: Allow
+                Action: ['ec2:Describe*']
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: ec2:RunInstances
+                Resource:
+                  - !Sub 'arn:aws:ec2:${AWS::Region}::image/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:subnet/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:volume/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:key-pair/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*'
+              - Effect: Allow
+                Action: ec2:RunInstances
+                Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestTag/Project': rag-docs
+                    'ec2:InstanceType': t3.medium
+              - Effect: Allow
+                Action: ec2:CreateSecurityGroup
+                Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:vpc/*'
+              - Effect: Allow
+                Action: ec2:CreateSecurityGroup
+                Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestTag/Project': rag-docs
+              - Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:*'
+                Condition:
+                  StringEquals:
+                    'ec2:CreateAction': [CreateSecurityGroup, RunInstances]
+              - Effect: Allow
+                Action:
+                  - ec2:AuthorizeSecurityGroupIngress
+                  - ec2:AuthorizeSecurityGroupEgress
+                  - ec2:RevokeSecurityGroupIngress
+                  - ec2:RevokeSecurityGroupEgress
+                  - ec2:DeleteSecurityGroup
+                Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*'
+                Condition:
+                  StringEquals:
+                    'aws:ResourceTag/Project': rag-docs
+              - Effect: Allow
+                Action: ec2:GetConsoleOutput
+                Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*'
+                Condition:
+                  StringEquals:
+                    'aws:ResourceTag/Project': rag-docs
+  ClusterRole:
+    Type: AWS::IAM::Role
+    Condition: WithEks
+    Properties:
+      RoleName: !Sub 'rag-docs-${AWS::Region}-cluster'
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/AmazonEKSClusterPolicy']
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: eks.amazonaws.com}
+            Action: sts:AssumeRole
+  NodeRole:
+    Type: AWS::IAM::Role
+    Condition: WithEks
+    Properties:
+      RoleName: !Sub 'rag-docs-${AWS::Region}-nodes'
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+  StorageRole:
+    Type: AWS::IAM::Role
+    Condition: WithEks
+    Properties:
+      RoleName: !Sub 'rag-docs-${AWS::Region}-ebs'
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: pods.eks.amazonaws.com}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              StringEquals:
+                'aws:RequestTag/kubernetes-namespace': kube-system
+                'aws:RequestTag/kubernetes-service-account': ebs-csi-controller-sa
+  DeploymentRole:
+    Type: AWS::IAM::Role
+    Condition: WithEks
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - NeedsProvider
+                - !Ref GitHub
+                - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepository}:ref:refs/heads/${ReleaseBranch}'
+      Policies:
+        - PolicyName: DescribeCluster
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: eks:DescribeCluster
+                Resource: !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/rag-docs'
+  EksProvisioning:
+    Type: AWS::IAM::Policy
+    Condition: WithEks
+    Properties:
+      Roles: [!Ref Runner]
+      PolicyName: ProvisionRagCluster
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iam:PassRole
+            Resource: [!GetAtt ClusterRole.Arn, !GetAtt NodeRole.Arn, !GetAtt StorageRole.Arn]
+          - Effect: Allow
+            Action: iam:CreateServiceLinkedRole
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'iam:AWSServiceName': [eks.amazonaws.com, eks-nodegroup.amazonaws.com]
+          - Effect: Allow
+            Action: ['eks:Describe*', 'eks:List*']
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: !Ref AWS::Region
+          - Effect: Allow
+            Action:
+              - eks:CreateCluster
+              - eks:CreateNodegroup
+              - eks:CreateAddon
+              - eks:CreateAccessEntry
+              - eks:AssociateAccessPolicy
+              - eks:CreatePodIdentityAssociation
+              - eks:TagResource
+              - eks:UpdateClusterConfig
+              - eks:UpdateClusterVersion
+              - eks:UpdateNodegroupConfig
+              - eks:UpdateNodegroupVersion
+              - eks:UpdateAddon
+            Resource:
+              - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/rag-docs'
+              - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:nodegroup/rag-docs/*'
+              - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:addon/rag-docs/*'
+              - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:access-entry/rag-docs/*'
+              - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:podidentityassociation/rag-docs/*'
+Outputs:
+  DeploymentArn:
+    Condition: WithEks
+    Value: !GetAtt DeploymentRole.Arn
+
+  RoleArn:
+    Value: !GetAtt Runner.Arn
+  StateBucket:
+    Value: !Ref State
+  Region:
+    Value: !Ref AWS::Region

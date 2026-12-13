@@ -1,0 +1,312 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="2050" viewBox="0 0 2160 2050">
+<title>RAG-powered internal docs assistant • Seven milestones</title>
+<desc>Read each numbered row from left to right. Infrastructure and application delivery run in parallel in GitHub Actions.</desc>
+<rect x="0" y="0" width="2160" height="2050" rx="0" fill="#eef3f9" stroke="none" stroke-width="1"/>
+<rect x="0" y="0" width="2160" height="176" rx="0" fill="#12233e" stroke="none" stroke-width="1"/>
+<text x="56" y="44" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#77e3cb">DEVOPS   /   SYSTEM ARCHITECTURE</text>
+<text x="54" y="106" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="51" font-weight="700" fill="white">RAG-powered internal docs assistant</text>
+<text x="57" y="149" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="22" font-weight="400" fill="#d4e3f2">Seven implementation milestones   •   Read each flow from left to right   •   Arrows show the order of operations</text>
+<rect x="1844" y="35" width="260" height="38" rx="19" fill="#244962" stroke="none" stroke-width="1"/>
+<text x="1974" y="61" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="18" font-weight="700" fill="#dcf9ef">TARGET DESIGN</text>
+<text x="2101" y="113" text-anchor="end" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#ffffff">AWS  /  ap-south-1</text>
+<text x="2101" y="145" text-anchor="end" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="400" fill="#c8daed">Mumbai region</text>
+<g id="milestone-1">
+<rect x="34" y="196" width="2092" height="192" rx="20" fill="#fff" stroke="#d3deeb" stroke-width="2"/>
+<rect x="50" y="210" width="350" height="164" rx="14" fill="#e2f6ef" stroke="none" stroke-width="1"/>
+<circle cx="93" cy="249" r="24" fill="#057460"/>
+<text x="93" y="257" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="white">01</text>
+<text x="132" y="258" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="24" font-weight="700" fill="#057460">Index docs</text>
+<text x="72" y="296" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Build a searchable index</text>
+<text x="72" y="325" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">from approved runbooks.</text>
+<rect x="430.0" y="216" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="431.0" y="233" width="5" height="90" rx="2" fill="#057460" stroke="none" stroke-width="1"/>
+<text x="451.0" y="250" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#057460">Approved documents</text>
+<text x="451.0" y="283" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Markdown and TXT files</text>
+<text x="451.0" y="311" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Docker, Linux, K8s, CI/CD</text>
+<path d="M824.5 278.0H852.5m-9 -7l9 7 -9 7" fill="none" stroke="#057460" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="859.5" y="216" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="860.5" y="233" width="5" height="90" rx="2" fill="#057460" stroke="none" stroke-width="1"/>
+<text x="880.5" y="250" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#057460">LangChain splitter</text>
+<text x="880.5" y="283" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">200 tokens per chunk</text>
+<text x="880.5" y="311" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">40-token target overlap</text>
+<path d="M1254.0 278.0H1282.0m-9 -7l9 7 -9 7" fill="none" stroke="#057460" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1289.0" y="216" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1290.0" y="233" width="5" height="90" rx="2" fill="#057460" stroke="none" stroke-width="1"/>
+<text x="1310.0" y="250" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#057460">MiniLM via ONNX</text>
+<text x="1310.0" y="283" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Normalize 384-D vectors</text>
+<text x="1310.0" y="311" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Use the same model for queries</text>
+<path d="M1683.5 278.0H1711.5m-9 -7l9 7 -9 7" fill="none" stroke="#057460" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1718.5" y="216" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1719.5" y="233" width="5" height="90" rx="2" fill="#057460" stroke="none" stroke-width="1"/>
+<text x="1739.5" y="250" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#057460">Qdrant index</text>
+<text x="1739.5" y="283" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Store vectors, text and IDs</text>
+<text x="1739.5" y="311" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Reconcile changed documents</text>
+<text x="432" y="369" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#405570">Run ingestion before serving queries and after document changes. Check repeat ingestion, persistence and retrieval quality.</text>
+</g>
+<g id="milestone-2">
+<rect x="34" y="402" width="2092" height="212" rx="20" fill="#fff" stroke="#d3deeb" stroke-width="2"/>
+<rect x="50" y="416" width="350" height="184" rx="14" fill="#e8efff" stroke="none" stroke-width="1"/>
+<circle cx="93" cy="455" r="24" fill="#2053ac"/>
+<text x="93" y="463" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="white">02</text>
+<text x="132" y="464" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="24" font-weight="700" fill="#2053ac">Answer queries</text>
+<text x="72" y="502" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Return cited passages or</text>
+<text x="72" y="531" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">explain when evidence</text>
+<text x="72" y="560" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">is insufficient.</text>
+<rect x="430.0" y="421" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="431.0" y="438" width="5" height="90" rx="2" fill="#2053ac" stroke="none" stroke-width="1"/>
+<text x="451.0" y="455" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#2053ac">FastAPI  /ask</text>
+<text x="451.0" y="488" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Check API key and rate limit</text>
+<text x="451.0" y="516" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Validate the question length</text>
+<path d="M824.5 483.0H852.5m-9 -7l9 7 -9 7" fill="none" stroke="#2053ac" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="859.5" y="421" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="860.5" y="438" width="5" height="90" rx="2" fill="#2053ac" stroke="none" stroke-width="1"/>
+<text x="880.5" y="455" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#2053ac">Retrieve evidence</text>
+<text x="880.5" y="488" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Embed query • cosine search</text>
+<text x="880.5" y="516" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Keep up to 5 qualifying hits</text>
+<path d="M1254.0 483.0H1282.0m-9 -7l9 7 -9 7" fill="none" stroke="#2053ac" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1289.0" y="421" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1290.0" y="438" width="5" height="90" rx="2" fill="#2053ac" stroke="none" stroke-width="1"/>
+<text x="1310.0" y="455" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#2053ac">Groq API  ·  external</text>
+<text x="1310.0" y="488" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Send qualifying passages</text>
+<text x="1310.0" y="516" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Select quotes and chunk IDs</text>
+<path d="M1683.5 483.0H1711.5m-9 -7l9 7 -9 7" fill="none" stroke="#2053ac" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1718.5" y="421" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1719.5" y="438" width="5" height="90" rx="2" fill="#2053ac" stroke="none" stroke-width="1"/>
+<text x="1739.5" y="455" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#2053ac">Verify and return</text>
+<text x="1739.5" y="488" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Check IDs and exact quotes</text>
+<text x="1739.5" y="516" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Send citations to Streamlit</text>
+<rect x="430" y="558" width="1676" height="39" rx="9" fill="#e8efff" stroke="none" stroke-width="1"/>
+<text x="448" y="584" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#2053ac">No qualifying hits?   Skip Groq and return insufficient_context.     •     Sample threshold  0.251786     •     Recalibrate when the corpus changes.</text>
+</g>
+<g id="milestone-3">
+<rect x="34" y="628" width="2092" height="190" rx="20" fill="#fff" stroke="#d3deeb" stroke-width="2"/>
+<rect x="50" y="642" width="350" height="162" rx="14" fill="#e0f4fa" stroke="none" stroke-width="1"/>
+<circle cx="93" cy="681" r="24" fill="#0d6789"/>
+<text x="93" y="689" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="white">03</text>
+<text x="132" y="690" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="24" font-weight="700" fill="#0d6789">Package app</text>
+<text x="72" y="728" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Develop on Windows.</text>
+<text x="72" y="757" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Define Docker services.</text>
+<text x="72" y="786" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Run on EC2 after step 4.</text>
+<rect x="430.0" y="646" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="431.0" y="663" width="5" height="90" rx="2" fill="#0d6789" stroke="none" stroke-width="1"/>
+<text x="451.0" y="680" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#0d6789">VS Code on Windows</text>
+<text x="451.0" y="713" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Python 3.12 and uv.lock</text>
+<text x="451.0" y="741" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Test API and chat locally</text>
+<path d="M824.5 708.0H852.5m-9 -7l9 7 -9 7" fill="none" stroke="#0d6789" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="859.5" y="646" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="860.5" y="663" width="5" height="90" rx="2" fill="#0d6789" stroke="none" stroke-width="1"/>
+<text x="880.5" y="680" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#0d6789">Streamlit chat</text>
+<text x="880.5" y="713" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Port 8501 • show sources</text>
+<text x="880.5" y="741" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Send the question to FastAPI</text>
+<path d="M1254.0 708.0H1282.0m-9 -7l9 7 -9 7" fill="none" stroke="#0d6789" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1289.0" y="646" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1290.0" y="663" width="5" height="90" rx="2" fill="#0d6789" stroke="none" stroke-width="1"/>
+<text x="1310.0" y="680" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#0d6789">Docker Compose</text>
+<text x="1310.0" y="713" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Chat calls api:8000/ask</text>
+<text x="1310.0" y="741" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Wait for the API health check</text>
+<path d="M1683.5 708.0H1711.5m-9 -7l9 7 -9 7" fill="none" stroke="#0d6789" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1718.5" y="646" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1719.5" y="663" width="5" height="90" rx="2" fill="#0d6789" stroke="none" stroke-width="1"/>
+<text x="1739.5" y="680" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#0d6789">EC2 smoke test</text>
+<text x="1739.5" y="713" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Use SSH port forwarding</text>
+<text x="1739.5" y="741" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Persist the index in a volume</text>
+<text x="432" y="798" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#405570">The Compose demo uses embedded Qdrant. The Kubernetes deployment uses a private Qdrant service for shared access.</text>
+</g>
+<g id="milestone-4">
+<rect x="34" y="832" width="2092" height="374" rx="20" fill="#fff" stroke="#d3deeb" stroke-width="2"/>
+<rect x="50" y="846" width="350" height="346" rx="14" fill="#f1ebff" stroke="none" stroke-width="1"/>
+<circle cx="93" cy="885" r="24" fill="#6740a2"/>
+<text x="93" y="893" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="white">04</text>
+<text x="132" y="894" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="24" font-weight="700" fill="#6740a2">Automate CI/CD</text>
+<text x="72" y="932" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Push code to GitHub.</text>
+<text x="72" y="961" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">GitHub Actions runs both</text>
+<text x="72" y="990" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">delivery workflows.</text>
+<text x="72" y="1019" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d"></text>
+<text x="72" y="1048" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">One-time AWS setup</text>
+<text x="72" y="1077" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">IAM trust for GitHub OIDC</text>
+<text x="72" y="1106" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">S3 state bucket with locking</text>
+<text x="72" y="1135" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Public subnet and SSH key</text>
+<text x="430" y="865" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#6740a2">INFRASTRUCTURE   /   GitHub Actions runs Terraform</text>
+<rect x="430.0" y="880" width="387.5" height="116" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="431.0" y="897" width="5" height="82" rx="2" fill="#6740a2" stroke="none" stroke-width="1"/>
+<text x="451.0" y="914" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#6740a2">Changes under infra/</text>
+<text x="451.0" y="947" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Push to main starts a plan</text>
+<text x="451.0" y="975" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Assume AWS role via OIDC</text>
+<path d="M824.5 938.0H852.5m-9 -7l9 7 -9 7" fill="none" stroke="#6740a2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="859.5" y="880" width="387.5" height="116" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="860.5" y="897" width="5" height="82" rx="2" fill="#6740a2" stroke="none" stroke-width="1"/>
+<text x="880.5" y="914" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#6740a2">Terraform plan</text>
+<text x="880.5" y="947" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Format, validate and plan</text>
+<text x="880.5" y="975" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Store state and lock in S3</text>
+<path d="M1254.0 938.0H1282.0m-9 -7l9 7 -9 7" fill="none" stroke="#6740a2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1289.0" y="880" width="387.5" height="116" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1290.0" y="897" width="5" height="82" rx="2" fill="#6740a2" stroke="none" stroke-width="1"/>
+<text x="1310.0" y="914" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#6740a2">Manual apply</text>
+<text x="1310.0" y="947" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Create security group and EC2</text>
+<text x="1310.0" y="975" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Allow SSH from your IP only</text>
+<path d="M1683.5 938.0H1711.5m-9 -7l9 7 -9 7" fill="none" stroke="#6740a2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1718.5" y="880" width="387.5" height="116" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1719.5" y="897" width="5" height="82" rx="2" fill="#6740a2" stroke="none" stroke-width="1"/>
+<text x="1739.5" y="914" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#6740a2">Ubuntu 24.04 on EC2</text>
+<text x="1739.5" y="947" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">cloud-init installs Docker,</text>
+<text x="1739.5" y="975" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Compose and Buildx</text>
+<text x="430" y="1032" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#6740a2">APPLICATION   /   Publish images for deployment</text>
+<rect x="430.0" y="1047" width="387.5" height="116" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="431.0" y="1064" width="5" height="82" rx="2" fill="#6740a2" stroke="none" stroke-width="1"/>
+<text x="451.0" y="1081" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#6740a2">Pull request checks</text>
+<text x="451.0" y="1114" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Ruff, pytest and security scan</text>
+<text x="451.0" y="1142" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Keep publishing disabled</text>
+<path d="M824.5 1105.0H852.5m-9 -7l9 7 -9 7" fill="none" stroke="#6740a2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="859.5" y="1047" width="387.5" height="116" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="860.5" y="1064" width="5" height="82" rx="2" fill="#6740a2" stroke="none" stroke-width="1"/>
+<text x="880.5" y="1081" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#6740a2">Trusted main build</text>
+<text x="880.5" y="1114" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Build API and chat images</text>
+<text x="880.5" y="1142" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Scan both container images</text>
+<path d="M1254.0 1105.0H1282.0m-9 -7l9 7 -9 7" fill="none" stroke="#6740a2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1289.0" y="1047" width="387.5" height="116" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1290.0" y="1064" width="5" height="82" rx="2" fill="#6740a2" stroke="none" stroke-width="1"/>
+<text x="1310.0" y="1081" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#6740a2">GHCR image registry</text>
+<text x="1310.0" y="1114" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Tag by commit SHA</text>
+<text x="1310.0" y="1142" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Record immutable digests</text>
+<path d="M1683.5 1105.0H1711.5m-9 -7l9 7 -9 7" fill="none" stroke="#6740a2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1718.5" y="1047" width="387.5" height="116" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1719.5" y="1064" width="5" height="82" rx="2" fill="#6740a2" stroke="none" stroke-width="1"/>
+<text x="1739.5" y="1081" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#6740a2">Deploy and verify</text>
+<text x="1739.5" y="1114" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Pull images on EC2 or EKS</text>
+<text x="1739.5" y="1142" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Check health and rollouts</text>
+<text x="432" y="1191" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#405570">EC2 demo host   •   t3.medium   /   30 GiB encrypted gp3   /   Docker service check on first boot   /   VS Code Remote SSH</text>
+</g>
+<g id="milestone-5">
+<rect x="34" y="1220" width="2092" height="388" rx="20" fill="#fff" stroke="#d3deeb" stroke-width="2"/>
+<rect x="50" y="1234" width="350" height="360" rx="14" fill="#fff1d8" stroke="none" stroke-width="1"/>
+<circle cx="93" cy="1273" r="24" fill="#985009"/>
+<text x="93" y="1281" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="white">05</text>
+<text x="132" y="1282" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="24" font-weight="700" fill="#985009">Deploy to K8s</text>
+<text x="72" y="1320" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Test with Minikube first.</text>
+<text x="72" y="1349" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Target Amazon EKS for</text>
+<text x="72" y="1378" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">the cloud deployment.</text>
+<text x="72" y="1407" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d"></text>
+<text x="72" y="1436" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Live request flow</text>
+<text x="72" y="1465" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">The gateway routes HTTPS</text>
+<text x="72" y="1494" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">traffic to Streamlit. Only the</text>
+<text x="72" y="1523" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">API calls Groq.</text>
+<rect x="430.0" y="1238" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="431.0" y="1255" width="5" height="90" rx="2" fill="#985009" stroke="none" stroke-width="1"/>
+<text x="451.0" y="1272" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#985009">Minikube on EC2</text>
+<text x="451.0" y="1305" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Use Docker driver for testing</text>
+<text x="451.0" y="1333" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Check capacity before use</text>
+<path d="M824.5 1300.0H852.5m-9 -7l9 7 -9 7" fill="none" stroke="#985009" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="859.5" y="1238" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="860.5" y="1255" width="5" height="90" rx="2" fill="#985009" stroke="none" stroke-width="1"/>
+<text x="880.5" y="1272" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#985009">Terraform for EKS</text>
+<text x="880.5" y="1305" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Create cluster and node group</text>
+<text x="880.5" y="1333" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Configure IAM, VPC and EBS</text>
+<path d="M1254.0 1300.0H1282.0m-9 -7l9 7 -9 7" fill="none" stroke="#985009" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1289.0" y="1238" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1290.0" y="1255" width="5" height="90" rx="2" fill="#985009" stroke="none" stroke-width="1"/>
+<text x="1310.0" y="1272" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#985009">Kubernetes rollout</text>
+<text x="1310.0" y="1305" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Deploy chat and API pods</text>
+<text x="1310.0" y="1333" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Index docs with a separate Job</text>
+<path d="M1683.5 1300.0H1711.5m-9 -7l9 7 -9 7" fill="none" stroke="#985009" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1718.5" y="1238" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1719.5" y="1255" width="5" height="90" rx="2" fill="#985009" stroke="none" stroke-width="1"/>
+<text x="1739.5" y="1272" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#985009">HTTPS access</text>
+<text x="1739.5" y="1305" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">NGINX Gateway Fabric</text>
+<text x="1739.5" y="1333" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">cert-manager handles TLS</text>
+<rect x="430" y="1376" width="1676" height="44" rx="9" fill="#fff1d8" stroke="none" stroke-width="1"/>
+<text x="446" y="1405" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#985009">Private Qdrant service   •   Read-only API key for queries   •   Writer key for the ingestion Job   •   PersistentVolumeClaim backed by EBS</text>
+<text x="430" y="1451" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#985009">REQUEST PATH   /   Amazon EKS application namespace and external services</text>
+<rect x="430" y="1466" width="254" height="77" rx="10" fill="#fff1d8" stroke="#985009" stroke-width="2"/>
+<text x="557" y="1497" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#985009">Browser</text>
+<text x="557" y="1525" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="18" font-weight="400" fill="#12233e">HTTPS · 443</text>
+<path d="M688 1504H710m-9 -7l9 7 -9 7" fill="none" stroke="#985009" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="714" y="1466" width="254" height="77" rx="10" fill="#fff" stroke="#985009" stroke-width="2"/>
+<text x="841" y="1497" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#985009">NGINX gateway</text>
+<text x="841" y="1525" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="18" font-weight="400" fill="#12233e">TLS termination</text>
+<path d="M972 1504H994m-9 -7l9 7 -9 7" fill="none" stroke="#985009" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="998" y="1466" width="254" height="77" rx="10" fill="#fff" stroke="#985009" stroke-width="2"/>
+<text x="1125" y="1497" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#985009">Streamlit</text>
+<text x="1125" y="1525" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="18" font-weight="400" fill="#12233e">UI service · 8501</text>
+<path d="M1256 1504H1278m-9 -7l9 7 -9 7" fill="none" stroke="#985009" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1282" y="1466" width="254" height="77" rx="10" fill="#fff" stroke="#985009" stroke-width="2"/>
+<text x="1409" y="1497" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#985009">FastAPI</text>
+<text x="1409" y="1525" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="18" font-weight="400" fill="#12233e">POST /ask · 8000</text>
+<path d="M1540 1504H1562m-9 -7l9 7 -9 7" fill="none" stroke="#985009" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1566" y="1466" width="254" height="77" rx="10" fill="#fff" stroke="#985009" stroke-width="2"/>
+<text x="1693" y="1497" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#985009">Retrieve &amp; filter</text>
+<text x="1693" y="1525" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="18" font-weight="400" fill="#12233e">API queries Qdrant</text>
+<path d="M1824 1504H1846m-9 -7l9 7 -9 7" fill="none" stroke="#985009" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1850" y="1466" width="254" height="77" rx="10" fill="#fff1d8" stroke="#985009" stroke-width="2"/>
+<text x="1977" y="1497" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="21" font-weight="700" fill="#985009">Groq API</text>
+<text x="1977" y="1525" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="18" font-weight="400" fill="#12233e">If evidence qualifies</text>
+<text x="432" y="1581" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#405570">FastAPI filters the Qdrant results before calling Groq. It verifies the returned quotes and sends the answer and sources back to the browser.</text>
+</g>
+<g id="milestone-6">
+<rect x="34" y="1622" width="2092" height="190" rx="20" fill="#fff" stroke="#d3deeb" stroke-width="2"/>
+<rect x="50" y="1636" width="350" height="162" rx="14" fill="#fceaf1" stroke="none" stroke-width="1"/>
+<circle cx="93" cy="1675" r="24" fill="#9e3758"/>
+<text x="93" y="1683" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="white">06</text>
+<text x="132" y="1684" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="24" font-weight="700" fill="#9e3758">Monitor</text>
+<text x="72" y="1722" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Run Prometheus in EKS.</text>
+<text x="72" y="1751" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Use hosted Grafana for</text>
+<text x="72" y="1780" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">dashboards and alerts.</text>
+<rect x="430.0" y="1640" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="431.0" y="1657" width="5" height="90" rx="2" fill="#9e3758" stroke="none" stroke-width="1"/>
+<text x="451.0" y="1674" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#9e3758">FastAPI  /metrics</text>
+<text x="451.0" y="1707" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Expose latency and errors</text>
+<text x="451.0" y="1735" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Track requests and token use</text>
+<path d="M824.5 1702.0H852.5m-9 -7l9 7 -9 7" fill="none" stroke="#9e3758" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="859.5" y="1640" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="860.5" y="1657" width="5" height="90" rx="2" fill="#9e3758" stroke="none" stroke-width="1"/>
+<text x="880.5" y="1674" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#9e3758">Prometheus in K8s</text>
+<text x="880.5" y="1707" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Scrape the internal endpoint</text>
+<text x="880.5" y="1735" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Use a monitoring namespace</text>
+<path d="M1254.0 1702.0H1282.0m-9 -7l9 7 -9 7" fill="none" stroke="#9e3758" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1289.0" y="1640" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1290.0" y="1657" width="5" height="90" rx="2" fill="#9e3758" stroke="none" stroke-width="1"/>
+<text x="1310.0" y="1674" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#9e3758">Remote write</text>
+<text x="1310.0" y="1707" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Send metrics over HTTPS</text>
+<text x="1310.0" y="1735" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Use a scoped write token</text>
+<path d="M1683.5 1702.0H1711.5m-9 -7l9 7 -9 7" fill="none" stroke="#9e3758" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1718.5" y="1640" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1719.5" y="1657" width="5" height="90" rx="2" fill="#9e3758" stroke="none" stroke-width="1"/>
+<text x="1739.5" y="1674" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#9e3758">Grafana Cloud Free</text>
+<text x="1739.5" y="1707" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Chart latency and error rate</text>
+<text x="1739.5" y="1735" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Alert on service failures</text>
+<text x="432" y="1791" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#405570">Hosted option   •   10,000 active metric series   /   14-day retention   /   No dedicated Ubuntu monitoring instance required.</text>
+</g>
+<g id="milestone-7">
+<rect x="34" y="1826" width="2092" height="164" rx="20" fill="#fff" stroke="#d3deeb" stroke-width="2"/>
+<rect x="50" y="1840" width="350" height="136" rx="14" fill="#e5eaf4" stroke="none" stroke-width="1"/>
+<circle cx="93" cy="1879" r="24" fill="#344867"/>
+<text x="93" y="1887" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="white">07</text>
+<text x="132" y="1888" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="24" font-weight="700" fill="#344867">Verify &amp; share</text>
+<text x="72" y="1926" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Record test results and</text>
+<text x="72" y="1955" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">demonstrate recovery.</text>
+<rect x="430.0" y="1845" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="431.0" y="1862" width="5" height="90" rx="2" fill="#344867" stroke="none" stroke-width="1"/>
+<text x="451.0" y="1879" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#344867">Test the chatbot</text>
+<text x="451.0" y="1912" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Verify citations and refusals</text>
+<text x="451.0" y="1940" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Check invalid source IDs</text>
+<path d="M824.5 1907.0H852.5m-9 -7l9 7 -9 7" fill="none" stroke="#344867" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="859.5" y="1845" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="860.5" y="1862" width="5" height="90" rx="2" fill="#344867" stroke="none" stroke-width="1"/>
+<text x="880.5" y="1879" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#344867">Test the deployment</text>
+<text x="880.5" y="1912" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Restart and verify storage</text>
+<text x="880.5" y="1940" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Exercise rollback and alerts</text>
+<path d="M1254.0 1907.0H1282.0m-9 -7l9 7 -9 7" fill="none" stroke="#344867" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1289.0" y="1845" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1290.0" y="1862" width="5" height="90" rx="2" fill="#344867" stroke="none" stroke-width="1"/>
+<text x="1310.0" y="1879" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#344867">Document decisions</text>
+<text x="1310.0" y="1912" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">README.md and DECISIONS.md</text>
+<text x="1310.0" y="1940" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Capture deployment evidence</text>
+<path d="M1683.5 1907.0H1711.5m-9 -7l9 7 -9 7" fill="none" stroke="#344867" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1718.5" y="1845" width="387.5" height="124" rx="13" fill="#fbfdff" stroke="#ccd9e6" stroke-width="2"/>
+<rect x="1719.5" y="1862" width="5" height="90" rx="2" fill="#344867" stroke="none" stroke-width="1"/>
+<text x="1739.5" y="1879" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" font-weight="700" fill="#344867">Record a demo</text>
+<text x="1739.5" y="1912" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Two-minute walkthrough</text>
+<text x="1739.5" y="1940" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="400" fill="#1a314d">Show a failure and recovery</text>
+</g>
+<text x="48" y="2028" text-anchor="start" font-family="DejaVu Sans,Arial,sans-serif" font-size="20" font-weight="700" fill="#12233e">STATUS    Windows ONNX retrieval and cited answers verified. AWS deployment, CI/CD and monitoring are planned.</text>
+<text x="2105" y="2028" text-anchor="end" font-family="DejaVu Sans,Arial,sans-serif" font-size="19" font-weight="400" fill="#405570">AWS resources incur separate charges.</text>
+</svg>

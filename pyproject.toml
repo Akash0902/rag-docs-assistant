@@ -1,0 +1,47 @@
+[project]
+name = "rag-docs-assistant"
+version = "0.1.0"
+description = "RAG-powered internal DevOps documentation assistant"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "onnxruntime>=1.20,<2",
+    "huggingface-hub>=0.26,<2",
+    "tokenizers>=0.20,<1",
+    "numpy>=1.26,<3",
+    "qdrant-client>=1.15,<2",
+    "python-dotenv>=1,<2",
+]
+
+[project.optional-dependencies]
+backend = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.34,<1",
+    "slowapi>=0.1.9,<0.2",
+    "prometheus-client>=0.21,<1",
+]
+frontend = ["streamlit>=1.45,<2", "httpx>=0.28,<1"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1", "pip-audit>=2.9,<3"]
+
+[tool.uv]
+environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+required-environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: requires installed dependencies and cached embedding model"]

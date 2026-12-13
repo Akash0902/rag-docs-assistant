@@ -1,0 +1,53 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ingest
+  namespace: rag-docs
+spec:
+  template:
+    metadata:
+      labels:
+        app: ingest
+    spec:
+      serviceAccountName: rag-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+      - name: ingest
+        image: api-image
+        env:
+        - name: QDRANT_COLLECTION
+          value: release-collection
+        - name: QDRANT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: rag-keys
+              key: QDRANT_WRITE_KEY
+        resources:
+          requests:
+            cpu: 150m
+            memory: 256Mi
+          limits:
+            cpu: 1500m
+            memory: 1536Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        envFrom:
+        - configMapRef:
+            name: rag-config
+        command:
+        - python
+        - -m
+        - ingestion.ingest
+        - ingest
+      restartPolicy: Never
+  backoffLimit: 2
+  activeDeadlineSeconds: 1200

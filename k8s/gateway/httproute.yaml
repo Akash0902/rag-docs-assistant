@@ -1,0 +1,14 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: docs
+  namespace: rag-docs
+spec:
+  parentRefs:
+    - name: docs
+      sectionName: https
+  hostnames: [docs.example.com]
+  rules:
+    - backendRefs:
+        - name: chat
+          port: 8501

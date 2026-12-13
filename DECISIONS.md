@@ -1,0 +1,9 @@
+# Design decisions
+
+- Python 3.12 on Windows AMD64 and Linux x86_64 uses an ONNX encoder with attention-mask mean pooling and normalized 384-dimensional vectors. This avoids the blocked torch_python.dll. The 200-token chunks overlap by 40 tokens within the 256-token model limit.
+- Local runs and Compose keep an embedded index. Kubernetes uses a single Qdrant StatefulSet with a persistent claim, a writer Job and a read-only API. This demo has no database failover. Rebuild from the approved corpus or maintain tested snapshots.
+- Each Kubernetes API image reference determines the collection name. Immutable digests preserve the old index for rollback. Keep old collections through the recovery window and review disk usage before removing them. Reused mutable tags do not isolate releases.
+- Extractive answers allow checking each quote against retrieved text. This does not establish that a quote answers the question. Test similar but unanswerable questions and malicious document instructions. Human review is required before acting on commands.
+- The API uses a shared service key and a per-process rolling rate limit. Chat uses session history, with a shared access key on Kubernetes. For multi-user use add identity-aware access, document permissions, shared rate limiting and audit controls. Apply TLS between services before processing sensitive material.
+- Terraform uses existing subnets, S3 locking and separate AWS roles. The optional EKS demo uses public nodes and a public authenticated control plane for hosted Actions runners. For a private deployment use private subnets, controlled egress and a runner with private cluster access.
+- Prometheus scrapes application metrics inside Kubernetes. Hosted Grafana is optional. Cost metrics use supplied rates and provider usage, exclude infrastructure and may differ from invoices.

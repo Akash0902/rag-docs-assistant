@@ -1,0 +1,230 @@
+name: Application CI
+on:
+  pull_request:
+  push:
+    branches: [feature, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uv python install 3.12
+      - name: Check locked dependencies and test
+        run: |
+          uv lock --check --python 3.12
+          uv sync --locked --all-extras --python 3.12
+          .venv/bin/ruff check .
+          .venv/bin/python -m pytest -q
+          .venv/bin/pip-audit --local
+          for script in scripts/*.sh infra/install-docker.sh start-api.sh; do bash -n "$script"; done
+
+  secrets:
+    name: Repository secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Scan checked-out files for credentials
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: '1'
+
+  terraform:
+    name: Terraform checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - run: terraform -chdir=infra fmt -check -recursive -diff
+      - run: terraform -chdir=infra init -backend=false -input=false
+      - run: terraform -chdir=infra validate
+
+  manifests:
+    name: Kubernetes and monitoring schemas
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 'stable'
+          cache: false
+      - name: Check built-in resources and custom resources
+        run: |
+          GOBIN="$RUNNER_TEMP" go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
+          "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            k8s monitoring/prometheus/service-monitor.yaml monitoring/prometheus/alerts.yaml
+          jq -e '.panels | length > 0' monitoring/grafana/dashboard.json
+
+  containers:
+    name: Compose, image scans and health checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      API_IMAGE: docs-api:test
+      CHAT_IMAGE: docs-chat:test
+      GROQ_API_KEY: unused-ci-placeholder
+      RAG_SIMILARITY_THRESHOLD: '0.251786'
+      COMPOSE_PROJECT_NAME: rag-ci
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Generate disposable local service key
+        run: |
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          echo "APP_API_KEY=$key" >> "$GITHUB_ENV"
+      - name: Validate Compose and build both images
+        id: build
+        run: |
+          docker compose config --quiet
+          docker compose build api chat
+      - name: Scan API image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docs-api:test
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Scan chat image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docs-chat:test
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Start containers and verify both endpoints
+        run: |
+          docker compose up --no-build --pull never --wait --wait-timeout 480
+          curl -fsS --retry 20 --retry-delay 2 --retry-all-errors --max-time 5 http://127.0.0.1:8501/_stcore/health
+          bash scripts/health-check.sh
+          docker compose exec -T chat python - <<'PY'
+          import os
+          import httpx
+
+          endpoint = os.environ["RAG_API_ENDPOINT"]
+          with httpx.Client(timeout=30, trust_env=False) as client:
+              health = client.get(endpoint.removesuffix("/ask") + "/health")
+              health.raise_for_status()
+              assert health.json()["status"] == "ready"
+              denied = client.post(endpoint, json={"question": "Which documents are available?"})
+              assert denied.status_code == 401, denied.status_code
+          PY
+      - name: Show startup diagnostics on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 60 api chat
+      - name: Remove temporary CI containers and volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  publish:
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
+       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      github.event.head_commit.message != 'infra-plan' && github.event.head_commit.message != 'infra-apply'
+    needs: [test, secrets, terraform, manifests, containers]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api: ${{ steps.release.outputs.api }}
+      chat: ${{ steps.release.outputs.chat }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build Linux images
+        run: |
+          for target in api chat; do
+            docker build --target "$target" -t "docs-$target:test" .
+          done
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docs-api:test
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docs-chat:test
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: release
+        name: Publish by commit and record digests
+        run: |
+          for target in api chat; do
+            repo="ghcr.io/${GITHUB_REPOSITORY,,}-$target"
+            image="$repo:$GITHUB_REF_NAME-$GITHUB_SHA"
+            docker tag "docs-$target:test" "$image"
+            docker push "$image"
+            digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -F "$repo@sha256:" | head -1)
+            test -n "$digest"
+            echo "$target=$digest" >> "$GITHUB_OUTPUT"
+            echo "$target $digest" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  infrastructure:
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
+       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      vars.AWS_ENABLED == 'true' &&
+      (github.event.head_commit.message == 'infra-plan' || github.event.head_commit.message == 'infra-apply')
+    needs: [test, secrets, terraform, manifests, containers]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/infrastructure.yml
+
+  deploy:
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
+       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      vars.AWS_ENABLED == 'true' && vars.ENABLE_EKS == 'true' &&
+      (github.event.head_commit.message == 'deploy' || vars.AUTO_DEPLOY_EKS == 'true') &&
+      github.event.head_commit.message != 'infra-plan' && github.event.head_commit.message != 'infra-apply'
+    needs: publish
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      api: ${{ needs.publish.outputs.api }}
+      chat: ${{ needs.publish.outputs.chat }}
