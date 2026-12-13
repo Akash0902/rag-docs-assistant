@@ -3,6 +3,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
+    outputs:
+      api:
+        description: Published API digest
+        value: ${{ jobs.publish.outputs.api }}
+      chat:
+        description: Published chat digest
+        value: ${{ jobs.publish.outputs.chat }}
   workflow_dispatch:
 permissions:
   contents: read
@@ -146,7 +154,11 @@ jobs:
         run: docker compose down --volumes --remove-orphans
 
   publish:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/feature' &&
+       (github.event.head_commit.message == 'sandbox-publish' ||
+        github.event.head_commit.message == 'sandbox-deploy'))
     needs: [test, secrets, terraform, manifests, containers]
     runs-on: ubuntu-latest
     permissions:
@@ -186,6 +198,7 @@ jobs:
         run: |
           for target in api chat; do
             repo="ghcr.io/${GITHUB_REPOSITORY,,}-$target"
+            if [[ "$GITHUB_REF" == refs/heads/feature ]]; then repo="$repo-feature"; fi
             image="$repo:$GITHUB_SHA"
             docker tag "docs-$target:test" "$image"
             docker push "$image"
