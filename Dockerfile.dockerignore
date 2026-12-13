@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!app/
+!app/*.py
+!ingestion/
+!ingestion/*.py
+!docs/
+!docs/**
+!chat.py
+!start-api.sh

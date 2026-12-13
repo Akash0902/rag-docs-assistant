@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: rag-docs
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      serviceAccountName: rag-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+      - name: api
+        image: api-image
+        env:
+        - name: QDRANT_COLLECTION
+          value: release-collection
+        - name: APP_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: rag-keys
+              key: APP_API_KEY
+        - name: GROQ_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: rag-keys
+              key: GROQ_API_KEY
+        - name: QDRANT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: rag-keys
+              key: QDRANT_READ_KEY
+        resources:
+          requests:
+            cpu: 150m
+            memory: 256Mi
+          limits:
+            cpu: 1500m
+            memory: 1536Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        ports:
+        - name: http
+          containerPort: 8000
+        startupProbe:
+          httpGet:
+            path: /health
+            port: http
+          timeoutSeconds: 4
+          periodSeconds: 10
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          timeoutSeconds: 4
+          periodSeconds: 10
+          failureThreshold: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          timeoutSeconds: 4
+          periodSeconds: 10
+          failureThreshold: 5
+        envFrom:
+        - configMapRef:
+            name: rag-config
+        command:
+        - python
+        - -m
+        - uvicorn
+        - app.api:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8000'
+  progressDeadlineSeconds: 900

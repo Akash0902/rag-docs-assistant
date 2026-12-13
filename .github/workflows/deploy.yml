@@ -1,0 +1,59 @@
+name: Deploy to EKS
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: Full API image from the CI summary including digest
+        type: string
+        required: true
+      chat:
+        description: Full chat image from the CI summary including digest
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      api:
+        type: string
+        required: true
+      chat:
+        type: string
+        required: true
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: rag-docs-eks
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      API_IMAGE: ${{ inputs.api }}
+      CHAT_IMAGE: ${{ inputs.chat }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check image origin
+        run: |
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          [[ "$API_IMAGE" == "$prefix-api@sha256:"* ]]
+          [[ "$CHAT_IMAGE" == "$prefix-chat@sha256:"* ]]
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.EKS_DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.35.0
+      - run: aws eks update-kubeconfig --name rag-docs --region "$AWS_REGION"
+      - run: bash scripts/deploy.sh eks
+      - name: Record revisions
+        if: always()
+        run: |
+          for app in api chat; do
+            kubectl -n rag-docs rollout history deployment/$app >> "$GITHUB_STEP_SUMMARY"
+          done

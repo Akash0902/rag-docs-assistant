@@ -1,0 +1,8 @@
+region     = "ap-south-1"
+subnet_id  = "subnet-0123456789abcdef0"
+ssh_cidr   = "203.0.113.8/32"
+key_name   = "rag-docs"
+enable_eks = false
+# second_subnet_id = "subnet-0123456789abcdef1"
+# admin_role       = "arn:aws:iam::123456789012:role/PlatformAdministrator"
+# deploy_role      = "arn:aws:iam::123456789012:role/Deployment"

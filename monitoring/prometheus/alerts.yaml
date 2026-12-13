@@ -1,0 +1,23 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: rag-api
+  namespace: monitoring
+  labels:
+    release: observability
+spec:
+  groups:
+    - name: rag-docs
+      rules:
+        - alert: DocsApiUnavailable
+          expr: absent(up{namespace="rag-docs",service="api"} == 1)
+          for: 3m
+          labels: {severity: critical}
+          annotations:
+            summary: No healthy Docs API scrape target for three minutes
+        - alert: DocsApiServerErrors
+          expr: sum(increase(rag_requests_total{status=~"5.."}[5m])) > 3
+          for: 1m
+          labels: {severity: warning}
+          annotations:
+            summary: More than three server errors in five minutes
