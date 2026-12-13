@@ -1,36 +1,32 @@
 name: AWS infrastructure
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'infra/**'
-      - '.github/workflows/infrastructure.yml'
-  workflow_dispatch:
-    inputs:
-      action:
-        description: Terraform operation
-        required: true
-        type: choice
-        default: plan
-        options: [plan, apply]
-
+  workflow_call:
 permissions:
   contents: read
   id-token: write
-
 concurrency:
   group: rag-docs-infrastructure
   cancel-in-progress: false
-
 jobs:
   provision:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.AWS_ROLE_ARN != '')
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
+       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      vars.AWS_ENABLED == 'true' &&
+      (github.event.head_commit.message == 'infra-plan' || github.event.head_commit.message == 'infra-apply')
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
       run:
         working-directory: infra
     env:
+      OPERATION: ${{ github.event.head_commit.message }}
+      ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+      ROLE: ${{ vars.AWS_ROLE_ARN }}
       TF_IN_AUTOMATION: 'true'
       TF_INPUT: '0'
       TF_VAR_region: ${{ vars.AWS_REGION || 'ap-south-1' }}
@@ -46,6 +42,18 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Verify reviewed checkout before apply
+        if: github.event.head_commit.message == 'infra-apply'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED: ${{ vars.TF_REVIEWED_SHA }}
+        run: |
+          [[ "$REVIEWED" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Set TF_REVIEWED_SHA to the reviewed plan commit"; exit 1; }
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD^)" = "$REVIEWED"
+          test "$GITHUB_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)"
+          git diff --quiet "$REVIEWED" HEAD --
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.12.2
@@ -55,10 +63,13 @@ jobs:
           set -eu
           : "${STATE_BUCKET:?Set TF_STATE_BUCKET}" "${TF_VAR_key_name:?Set EC2_KEY_NAME}"
           : "${TF_VAR_ssh_cidr:?Set SSH_CIDR}" "${TF_VAR_subnet_id:?Set PUBLIC_SUBNET_ID}"
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          [[ "$ROLE" == "arn:aws:iam::$ACCOUNT:role/"* ]]
           bash -n install-docker.sh
-          terraform fmt -recursive -diff
+          terraform fmt -check -recursive -diff
       - uses: aws-actions/configure-aws-credentials@v6
         with:
+          allowed-account-ids: ${{ env.ACCOUNT }}
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.TF_VAR_region }}
           role-session-name: rag-docs-${{ github.run_id }}
@@ -68,16 +79,28 @@ jobs:
           terraform validate
       - name: Plan and guard against replacements
         run: |
+          echo "Reviewed revision candidate: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           terraform plan -lock-timeout=5m -out=host.tfplan
           terraform show -json host.tfplan | jq -e 'all(.resource_changes[]?; (.change.actions | index("delete")) == null)' >/dev/null || {
             echo "::error::Plan includes deletion or replacement. Review the plan before migrating host data."
             exit 1
           }
+      - name: Compare proposed changes with the reviewed plan
+        env:
+          APPROVED: ${{ vars.TF_PLAN_HASH }}
+        run: |
+          set -euo pipefail
+          fingerprint=$(terraform show -json host.tfplan | jq -cS '{variables,configuration,planned_values,resource_changes,output_changes}' | sha256sum | cut -d' ' -f1)
+          echo "Terraform plan fingerprint: $fingerprint" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$OPERATION" == infra-apply && "$APPROVED" != "$fingerprint" ]]; then
+            echo "::error::Plan differs or TF_PLAN_HASH is missing. Review a new infra-plan."
+            exit 1
+          fi
       - name: Apply saved plan
-        if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
+        if: github.event.head_commit.message == 'infra-apply'
         run: terraform apply -lock-timeout=5m host.tfplan
       - name: Verify first-boot Docker checks
-        if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
+        if: github.event.head_commit.message == 'infra-apply'
         run: |
           id=$(terraform output -raw instance_id)
           ip=$(terraform output -raw public_ip)
@@ -97,3 +120,4 @@ jobs:
           done
           echo "::error::No bootstrap marker received. Check cloud-init on the existing host."
           exit 1
+

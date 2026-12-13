@@ -1,15 +1,5 @@
 name: Deploy to EKS
 on:
-  workflow_dispatch:
-    inputs:
-      api:
-        description: Full API image from the CI summary including digest
-        type: string
-        required: true
-      chat:
-        description: Full chat image from the CI summary including digest
-        type: string
-        required: true
   workflow_call:
     inputs:
       api:
@@ -26,10 +16,21 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
+       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      vars.AWS_ENABLED == 'true' && vars.ENABLE_EKS == 'true' &&
+      (github.event.head_commit.message == 'deploy' || vars.AUTO_DEPLOY_EKS == 'true') &&
+      github.event.head_commit.message != 'infra-plan' && github.event.head_commit.message != 'infra-apply'
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+      ROLE: ${{ vars.EKS_DEPLOY_ROLE }}
       API_IMAGE: ${{ inputs.api }}
       CHAT_IMAGE: ${{ inputs.chat }}
       AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
@@ -39,20 +40,27 @@ jobs:
           persist-credentials: false
       - name: Check image origin
         run: |
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
+          [[ "$ROLE" == "arn:aws:iam::$ACCOUNT:role/"* ]]
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
           [[ "$API_IMAGE" == "$prefix-api@sha256:"* ]]
           [[ "$CHAT_IMAGE" == "$prefix-chat@sha256:"* ]]
+          test "$GITHUB_SHA" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: aws-actions/configure-aws-credentials@v6
         with:
+          allowed-account-ids: ${{ env.ACCOUNT }}
           role-to-assume: ${{ vars.EKS_DEPLOY_ROLE }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: azure/setup-kubectl@v4
         with:
           version: v1.35.0
-      - run: aws eks update-kubeconfig --name rag-docs --region "$AWS_REGION"
+      - id: cluster
+        run: aws eks update-kubeconfig --name rag-docs --region "$AWS_REGION"
       - run: bash scripts/deploy.sh eks
       - name: Record revisions
-        if: always()
+        if: always() && steps.cluster.outcome == 'success'
         run: |
           for app in api chat; do
             kubectl -n rag-docs rollout history deployment/$app >> "$GITHUB_STEP_SUMMARY"

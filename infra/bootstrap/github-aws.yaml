@@ -1,6 +1,11 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: One-time AWS access and Terraform state for the RAG Docker host
 Parameters:
+  ReleaseBranch:
+    Type: String
+    Default: feature
+    AllowedValues: [feature, main]
+    Description: Only this branch can assume the project roles
   GitHubRepository:
     Type: String
     Description: Exact GitHub owner/repo or owner@ownerID/repo@repoID, matching the OIDC subject
@@ -57,7 +62,7 @@ Resources:
             Condition:
               StringEquals:
                 'token.actions.githubusercontent.com:aud': sts.amazonaws.com
-                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepository}:ref:refs/heads/main'
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepository}:ref:refs/heads/${ReleaseBranch}'
       Policies:
         - PolicyName: TerraformHost
           PolicyDocument:
@@ -189,7 +194,7 @@ Resources:
             Condition:
               StringEquals:
                 'token.actions.githubusercontent.com:aud': sts.amazonaws.com
-                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepository}:ref:refs/heads/main'
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepository}:ref:refs/heads/${ReleaseBranch}'
       Policies:
         - PolicyName: DescribeCluster
           PolicyDocument:

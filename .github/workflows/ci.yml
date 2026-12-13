@@ -2,15 +2,7 @@ name: Application CI
 on:
   pull_request:
   push:
-    branches: [main]
-  workflow_call:
-    outputs:
-      api:
-        description: Published API digest
-        value: ${{ jobs.publish.outputs.api }}
-      chat:
-        description: Published chat digest
-        value: ${{ jobs.publish.outputs.chat }}
+    branches: [feature, main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -155,10 +147,10 @@ jobs:
 
   publish:
     if: >-
-      (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/feature' &&
-       (github.event.head_commit.message == 'sandbox-publish' ||
-        github.event.head_commit.message == 'sandbox-deploy'))
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
+       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      github.event.head_commit.message != 'infra-plan' && github.event.head_commit.message != 'infra-apply'
     needs: [test, secrets, terraform, manifests, containers]
     runs-on: ubuntu-latest
     permissions:
@@ -198,8 +190,7 @@ jobs:
         run: |
           for target in api chat; do
             repo="ghcr.io/${GITHUB_REPOSITORY,,}-$target"
-            if [[ "$GITHUB_REF" == refs/heads/feature ]]; then repo="$repo-feature"; fi
-            image="$repo:$GITHUB_SHA"
+            image="$repo:$GITHUB_REF_NAME-$GITHUB_SHA"
             docker tag "docs-$target:test" "$image"
             docker push "$image"
             digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -F "$repo@sha256:" | head -1)
@@ -207,8 +198,28 @@ jobs:
             echo "$target=$digest" >> "$GITHUB_OUTPUT"
             echo "$target $digest" >> "$GITHUB_STEP_SUMMARY"
           done
+
+  infrastructure:
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
+       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      vars.AWS_ENABLED == 'true' &&
+      (github.event.head_commit.message == 'infra-plan' || github.event.head_commit.message == 'infra-apply')
+    needs: [test, secrets, terraform, manifests, containers]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/infrastructure.yml
+
   deploy:
-    if: vars.AUTO_DEPLOY_EKS == 'true' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
+       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      vars.AWS_ENABLED == 'true' && vars.ENABLE_EKS == 'true' &&
+      (github.event.head_commit.message == 'deploy' || vars.AUTO_DEPLOY_EKS == 'true') &&
+      github.event.head_commit.message != 'infra-plan' && github.event.head_commit.message != 'infra-apply'
     needs: publish
     permissions:
       contents: read
