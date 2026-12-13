@@ -196,7 +196,12 @@ jobs:
             repo="ghcr.io/${GITHUB_REPOSITORY,,}-$target"
             image="$repo:$GITHUB_REF_NAME-$GITHUB_SHA"
             local_image="docs-$target:test"
-            expected=$(docker image inspect --format '{{.Id}}' "$local_image")
+            # Compare platform config hashes, independent of local image store IDs.
+            archive="$RUNNER_TEMP/$target.tar"
+            docker image save --platform linux/amd64 -o "$archive" "$local_image"
+            config=$(tar -xOf "$archive" manifest.json | jq -er 'if length == 1 then .[0].Config else error("Expected one platform") end')
+            expected="sha256:$(tar -xOf "$archive" -- "$config" | sha256sum | cut -d' ' -f1)"
+            rm -f "$archive"
             echo "::notice::Publishing $image for linux/amd64"
             docker tag "$local_image" "$image"
             log="$RUNNER_TEMP/push-$target.log"
@@ -207,11 +212,15 @@ jobs:
             digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$log" | tail -1)
             [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::No confirmed digest for $image"; exit 1; }
             echo "Verifying $image"
-            docker pull --platform linux/amd64 "$image"
-            actual=$(docker image inspect --format '{{.Id}}' "$image")
-            [[ "$expected" == "$actual" ]] || { echo "::error::Tag differs from scanned $target image"; exit 1; }
+            pull_log="$RUNNER_TEMP/pull-$target.log"
+            docker pull --platform linux/amd64 "$image" 2>&1 | tee "$pull_log"
+            pulled=$(sed -nE 's/^Digest: (sha256:[0-9a-f]{64}).*/\1/p' "$pull_log" | tail -1)
+            echo "Manifest pushed=$digest pulled=${pulled:-missing}"
+            [[ "$pulled" == "$digest" ]] || { echo "::error::Tag did not resolve to pushed manifest for $image"; exit 1; }
+            actual=$(docker buildx imagetools inspect --raw "$repo@$digest" | jq -er '.config.digest')
+            echo "Linux AMD64 config scanned=$expected published=$actual"
+            [[ "$expected" == "$actual" ]] || { echo "::error::Published config differs from scanned $target build"; exit 1; }
             docker pull --platform linux/amd64 "$repo@$digest"
-            [[ "$(docker image inspect --format '{{.Id}}' "$repo@$digest")" == "$expected" ]] || { echo "::error::Digest differs from scanned $target image"; exit 1; }
             echo "$target=$repo@$digest" >> "$GITHUB_OUTPUT"
             echo "Verified $image — $repo@$digest" >> "$GITHUB_STEP_SUMMARY"
           done
