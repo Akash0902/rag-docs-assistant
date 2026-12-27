@@ -1,5 +1,6 @@
 name: Application CI
 on:
+  pull_request:
   push:
     branches: [feature, main]
   workflow_dispatch:
@@ -74,7 +75,7 @@ jobs:
           "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-            k8s monitoring/prometheus/service-monitor.yaml monitoring/prometheus/alerts.yaml
+            k8s monitoring/k3s monitoring/prometheus/service-monitor.yaml monitoring/prometheus/alerts.yaml
           jq -e '.panels | length > 0' monitoring/grafana/dashboard.json
 
   containers:
@@ -243,6 +244,7 @@ jobs:
       github.event_name == 'push' &&
       ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
        (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
+      github.event.head_commit.message != 'verify-k3s' &&
       vars.AWS_ENABLED == 'true' && vars.ENABLE_K3S == 'true' && vars.ENABLE_EKS != 'true' &&
       (github.event.head_commit.message == 'deploy' || vars.AUTO_DEPLOY_K3S == 'true') &&
       github.event.head_commit.message != 'infra-plan' && github.event.head_commit.message != 'infra-apply'
@@ -256,3 +258,28 @@ jobs:
     with:
       api: ${{ needs.publish.outputs.api }}
       chat: ${{ needs.publish.outputs.chat }}
+
+  verify:
+    name: K3s integration and dashboard
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/feature' &&
+      github.event.head_commit.message == 'verify-k3s'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.35.0
+      - name: Exercise published images on a disposable K3s node
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_IMAGE: ${{ needs.publish.outputs.api }}
+          CHAT_IMAGE: ${{ needs.publish.outputs.chat }}
+        run: bash scripts/verify.sh

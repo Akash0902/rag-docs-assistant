@@ -5,6 +5,7 @@ module "networking" {
 }
 
 module "ec2" {
+  instance_type     = var.instance_type
   source            = "./modules/ec2"
   subnet_id         = var.subnet_id
   security_group_id = module.networking.security_group_id

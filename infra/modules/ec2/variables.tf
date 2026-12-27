@@ -9,3 +9,7 @@ variable "key_name" {
 variable "security_group_id" {
   type = string
 }
+
+variable "instance_type" {
+  type = string
+}

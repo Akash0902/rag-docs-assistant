@@ -5,13 +5,13 @@ cd "$(dirname "$0")/.."
 : "${API_IMAGE:?Set API_IMAGE}" "${CHAT_IMAGE:?Set CHAT_IMAGE}"
 target=${1:-minikube}
 case "$target" in
-  eks|minikube) ;;
-  *) echo 'Use eks or minikube.' >&2; exit 2 ;;
+  eks|minikube|k3s) ;;
+  *) echo 'Use eks, k3s or minikube.' >&2; exit 2 ;;
 esac
 for image in "$API_IMAGE" "$CHAT_IMAGE"; do
   [[ $image =~ ^[a-zA-Z0-9._/@:-]+$ ]] || exit 2
-  if [[ $target == eks && ! $image =~ ^ghcr.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]; then
-    echo "EKS requires image digests." >&2
+  if [[ $target != minikube && ! $image =~ ^ghcr.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]; then
+    echo "K3s and EKS require image digests." >&2
     exit 2
   fi
 done

@@ -45,3 +45,12 @@ variable "deploy_role" {
   type    = string
   default = ""
 }
+
+variable "instance_type" {
+  type        = string
+  description = "Explicit amd64 instance selection matching the bootstrap stack."
+  validation {
+    condition     = contains(["t3.small", "c7i-flex.large", "m7i-flex.large"], var.instance_type)
+    error_message = "Choose an approved amd64 instance and check current regional eligibility."
+  }
+}

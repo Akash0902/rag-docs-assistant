@@ -1,6 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: One-time AWS access and Terraform state for the RAG Docker host
 Parameters:
+  InstanceType:
+    Type: String
+    AllowedValues: [t3.small, c7i-flex.large, m7i-flex.large]
+    Description: Match the EC2_INSTANCE_TYPE repository variable
   ReleaseBranch:
     Type: String
     Default: feature
@@ -100,7 +104,7 @@ Resources:
                 Condition:
                   StringEquals:
                     'aws:RequestTag/Project': rag-docs
-                    'ec2:InstanceType': t3.medium
+                    'ec2:InstanceType': !Ref InstanceType
               - Effect: Allow
                 Action: ec2:CreateSecurityGroup
                 Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:vpc/*'

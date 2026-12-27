@@ -26,7 +26,7 @@ locals {
 
 resource "aws_instance" "host" {
   ami                         = data.aws_ami.ubuntu.id
-  instance_type               = "t3.medium"
+  instance_type               = var.instance_type
   subnet_id                   = var.subnet_id
   associate_public_ip_address = true
   key_name                    = data.aws_key_pair.developer.key_name

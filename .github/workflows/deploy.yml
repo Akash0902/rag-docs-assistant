@@ -102,9 +102,6 @@ jobs:
           done
           stage=$(mktemp -d)
           git archive HEAD k8s scripts/deploy.sh scripts/smoke-test.sh | tar -x -C "$stage"
-          # Reuse the existing release logic with the default local-path PVC.
-          sed -i 's/eks|minikube)/eks|minikube|k3s)/' "$stage/scripts/deploy.sh"
-          grep -Fq 'eks|minikube|k3s)' "$stage/scripts/deploy.sh"
           cat > "$stage/run.sh" <<'REMOTE'
           set -euo pipefail
           umask 077

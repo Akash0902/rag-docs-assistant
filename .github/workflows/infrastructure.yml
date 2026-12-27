@@ -30,6 +30,7 @@ jobs:
       TF_IN_AUTOMATION: 'true'
       TF_INPUT: '0'
       TF_VAR_region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      TF_VAR_instance_type: ${{ vars.EC2_INSTANCE_TYPE }}
       TF_VAR_ssh_cidr: ${{ vars.SSH_CIDR }}
       TF_VAR_key_name: ${{ vars.EC2_KEY_NAME }}
       TF_VAR_subnet_id: ${{ vars.PUBLIC_SUBNET_ID }}
@@ -61,6 +62,8 @@ jobs:
       - name: Check inputs and files
         run: |
           set -eu
+          : "${TF_VAR_instance_type:?Set EC2_INSTANCE_TYPE}"
+          [[ "$TF_VAR_enable_eks" == false ]] || { echo "::error::Keep ENABLE_EKS=false for this host"; exit 1; }
           : "${STATE_BUCKET:?Set TF_STATE_BUCKET}" "${TF_VAR_key_name:?Set EC2_KEY_NAME}"
           : "${TF_VAR_ssh_cidr:?Set SSH_CIDR}" "${TF_VAR_subnet_id:?Set PUBLIC_SUBNET_ID}"
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]
@@ -73,6 +76,10 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.TF_VAR_region }}
           role-session-name: rag-docs-${{ github.run_id }}
+      - name: Check instance eligibility in selected region
+        run: |
+          eligible=$(aws ec2 describe-instance-types --instance-types "$TF_VAR_instance_type" --query "InstanceTypes[0].FreeTierEligible" --output text)
+          [[ "$eligible" == True ]] || { echo "::error::Instance not marked Free Tier eligible"; exit 1; }
       - name: Initialize and validate
         run: |
           terraform init -backend-config="bucket=$STATE_BUCKET" -backend-config="region=$TF_VAR_region"
