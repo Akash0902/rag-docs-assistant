@@ -28,6 +28,7 @@ jobs:
         run: |
           for script in scripts/*.sh infra/install-docker.sh start-api.sh; do bash -n "$script"; done
       - name: Audit installed packages
+<<<<<<< HEAD
         shell: bash
         env:
           VERIFY_ONLY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature' && github.event.head_commit.message == 'verify-k3s' }}
@@ -215,96 +216,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: release
         name: Publish and verify API and chat tags on GHCR
+=======
+>>>>>>> 3ed853d568531b476ca3ebcdebeb86a1875cac65
         shell: bash
+        env:
+          VERIFY_ONLY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature' && github.event.head_commit.message == 'verify-k3s' }}
         run: |
           set -euo pipefail
-          for target in api chat; do
-            repo="ghcr.io/${GITHUB_REPOSITORY,,}-$target"
-            image="$repo:$GITHUB_REF_NAME-$GITHUB_SHA"
-            local_image="docs-$target:test"
-            # Compare platform config hashes, independent of local image store IDs.
-            archive="$RUNNER_TEMP/$target.tar"
-            docker image save --platform linux/amd64 -o "$archive" "$local_image"
-            config=$(tar -xOf "$archive" manifest.json | jq -er 'if length == 1 then .[0].Config else error("Expected one platform") end')
-            expected="sha256:$(tar -xOf "$archive" -- "$config" | sha256sum | cut -d' ' -f1)"
-            rm -f "$archive"
-            echo "::notice::Publishing $image for linux/amd64"
-            docker tag "$local_image" "$image"
-            log="$RUNNER_TEMP/push-$target.log"
-            if ! docker image push --platform linux/amd64 "$image" 2>&1 | tee "$log"; then
-              echo "::error::Push failed for $image. Check this package's Manage Actions access and the registry error above."
-              exit 1
-            fi
-            digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$log" | tail -1)
-            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::No confirmed digest for $image"; exit 1; }
-            echo "Verifying $image"
-            pull_log="$RUNNER_TEMP/pull-$target.log"
-            docker pull --platform linux/amd64 "$image" 2>&1 | tee "$pull_log"
-            pulled=$(sed -nE 's/^Digest: (sha256:[0-9a-f]{64}).*/\1/p' "$pull_log" | tail -1)
-            echo "Manifest pushed=$digest pulled=${pulled:-missing}"
-            [[ "$pulled" == "$digest" ]] || { echo "::error::Tag did not resolve to pushed manifest for $image"; exit 1; }
-            actual=$(docker buildx imagetools inspect --raw "$repo@$digest" | jq -er '.config.digest')
-            echo "Linux AMD64 config scanned=$expected published=$actual"
-            [[ "$expected" == "$actual" ]] || { echo "::error::Published config differs from scanned $target build"; exit 1; }
-            docker pull --platform linux/amd64 "$repo@$digest"
-            echo "$target=$repo@$digest" >> "$GITHUB_OUTPUT"
-            echo "Verified $image — $repo@$digest" >> "$GITHUB_STEP_SUMMARY"
-          done
-
-  infrastructure:
-    if: >-
-      github.event_name == 'push' &&
-      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
-       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
-      vars.AWS_ENABLED == 'true' &&
-      (github.event.head_commit.message == 'infra-plan' || github.event.head_commit.message == 'infra-apply')
-    needs: [test, secrets, terraform, manifests, containers]
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/infrastructure.yml
-
-  deploy:
-    if: >-
-      github.event_name == 'push' &&
-      ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
-       (github.ref == 'refs/heads/main' && vars.RELEASE_BRANCH == 'main')) &&
-      github.event.head_commit.message != 'verify-k3s' &&
-      vars.AWS_ENABLED == 'true' && vars.ENABLE_K3S == 'true' && vars.ENABLE_EKS != 'true' &&
-      (github.event.head_commit.message == 'deploy' || vars.AUTO_DEPLOY_K3S == 'true') &&
-      github.event.head_commit.message != 'infra-plan' && github.event.head_commit.message != 'infra-apply'
-    needs: publish
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/deploy.yml
-    secrets:
-      K3S_SSH_KEY: ${{ secrets.K3S_SSH_KEY }}
-    with:
-      api: ${{ needs.publish.outputs.api }}
-      chat: ${{ needs.publish.outputs.chat }}
-
-  verify:
-    name: K3s integration and dashboard
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/feature' &&
-      github.event.head_commit.message == 'verify-k3s'
-    needs: publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: azure/setup-kubectl@v4
-        with:
-          version: v1.35.0
-      - name: Exercise published images on a disposable K3s node
-        env:
-          GH_TOKEN: ${{ github.token }}
-          API_IMAGE: ${{ needs.publish.outputs.api }}
-          CHAT_IMAGE: ${{ needs.publish.outputs.chat }}
-        run: bash scripts/verify.sh
+          report="$RUNNER_TEMP/audit.json"
+          rc=0
+          .venv/bin/pip-audit --local --strict --format json --output "$report" || rc=$?
+          [[ -s "$report" ]] || exit 1
+          jq -r '.dependencies[] | . as $pkg | .vulns[] | [$pkg.name,$pkg.version,.id,(.fix_versions | join(","))] | @tsv' "$report"
