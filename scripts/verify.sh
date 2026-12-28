@@ -1,65 +1,127 @@
 #!/usr/bin/env bash
 # Temporary cluster on a fresh GitHub-hosted runner only.
-set -euo pipefail
+set -Eeuo pipefail
 cd "$(dirname "$0")/.."
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ]]; then
+  echo 'This script requires a GitHub-hosted Actions runner.' >&2
+  exit 2
+fi
 : "${RUNNER_TEMP:?}" "${GH_TOKEN:?}" "${API_IMAGE:?}" "${CHAT_IMAGE:?}"
+: "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${GITHUB_ACTOR:?}" "${GITHUB_STEP_SUMMARY:?}"
 umask 077
 work=$(mktemp -d "$RUNNER_TEMP/verify.XXXXXX")
 export KUBECONFIG="$work/config"
 export DOCKER_CONFIG="$work/docker"
-mkdir "$DOCKER_CONFIG"
 node="rag-verify-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+stage=initialization
+created=false
+connected=false
+forward=''
 cleanup() {
-  rc=$?
-  trap - EXIT
+  local rc=$?
+  trap - EXIT ERR
   set +e
   if (( rc != 0 )); then
-    kubectl --request-timeout=5s get pods -A
-    kubectl --request-timeout=5s get events -A --sort-by=.lastTimestamp | tail -40
+    echo "K3s verification failed during $stage (exit $rc)." >> "$GITHUB_STEP_SUMMARY"
+    if $created; then
+      docker inspect --format 'K3s state={{.State.Status}} exit={{.State.ExitCode}} OOM={{.State.OOMKilled}}' "$node"
+    fi
+    if $connected; then
+      kubectl --request-timeout=5s get pods -A
+      kubectl --request-timeout=5s get events -A --sort-by=.lastTimestamp \
+        -o custom-columns='NS:.metadata.namespace,OBJECT:.involvedObject.name,REASON:.reason' | tail -40
+    fi
+    if [[ -f "$work/forward.log" ]]; then tail -10 "$work/forward.log"; fi
   fi
-  if [[ -n ${forward:-} ]]; then kill "$forward" 2>/dev/null || true; fi
-  docker rm -fv "$node" >/dev/null
-  rm -rf "$work"
+  if [[ -n $forward ]]; then kill "$forward" 2>/dev/null || true; fi
+  if $created; then docker rm -fv "$node" >/dev/null; fi
+  rm -rf -- "$work"
   exit "$rc"
 }
 trap cleanup EXIT
+trap 'rc=$?; echo "::error file=scripts/verify.sh,line=$LINENO::$stage failed (exit $rc)" >&2; exit "$rc"' ERR
+step() {
+  stage=$1
+  echo "==> $stage"
+}
+retry() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    if (( SECONDS >= deadline )); then
+      echo "Timed out during $stage" >&2
+      return 1
+    fi
+    sleep 3
+  done
+}
+node_registered() {
+  docker exec "$node" cat /etc/rancher/k3s/k3s.yaml > "$work/raw" 2>/dev/null || return 1
+  sed -E 's|^([[:space:]]*server:).*|\1 https://127.0.0.1:16443|' "$work/raw" > "$KUBECONFIG" || return 1
+  grep -Eq '^[[:space:]]*server: https://127\.0\.0\.1:16443$' "$KUBECONFIG" || return 1
+  kubectl --request-timeout=5s get nodes -o name 2>/dev/null | grep '^node/'
+}
+exists() {
+  kubectl --request-timeout=5s get "$@" --ignore-not-found -o name | grep .
+}
+step 'Starting K3s'
+mkdir "$DOCKER_CONFIG"
 docker run -d --privileged --name "$node" -p 127.0.0.1:16443:6443 \
   rancher/k3s:v1.35.5-k3s1 server --disable=traefik --disable=servicelb --disable=metrics-server --secrets-encryption
-for i in {1..90}; do
-  if docker exec "$node" cat /etc/rancher/k3s/k3s.yaml > "$work/raw" 2>/dev/null; then
-    sed 's|127.0.0.1:6443|127.0.0.1:16443|' "$work/raw" > "$KUBECONFIG"
-    if kubectl --request-timeout=4s get nodes -o name 2>/dev/null | grep -q '^node/'; then break; fi
-  fi
-  sleep 3
-done
-grep -q '127.0.0.1:16443' "$KUBECONFIG"
+created=true
+step 'Waiting for node registration'
+retry 270 node_registered
+connected=true
+step 'Waiting for node readiness'
 kubectl wait --for=condition=Ready nodes --all --timeout=3m
+for addon in coredns local-path-provisioner; do
+  step "Waiting for deployment/$addon"
+  retry 180 exists "deployment/$addon" -n kube-system
+  kubectl -n kube-system rollout status "deployment/$addon" --timeout=3m
+done
+step 'Waiting for local-path storage'
+retry 180 exists storageclass/local-path
+step 'Preparing rag-docs namespace'
 kubectl apply -f k8s/namespace.yaml
-kubectl label namespace rag-docs pod-security.kubernetes.io/enforce=baseline
-kubectl -n kube-system rollout status deployment/coredns --timeout=3m
-kubectl -n kube-system rollout status deployment/local-path-provisioner --timeout=3m
-printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+kubectl label namespace rag-docs pod-security.kubernetes.io/enforce=baseline --overwrite
+retry 90 exists serviceaccount/default -n rag-docs
+step 'Creating temporary pull and application secrets'
+jq -n '{auths:{"ghcr.io":{auth:((env.GITHUB_ACTOR + ":" + env.GH_TOKEN) | @base64)}}}' > "$DOCKER_CONFIG/config.json"
 unset GH_TOKEN
 kubectl -n rag-docs create secret generic ghcr --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
+rm -f "$DOCKER_CONFIG/config.json"
 for key in APP_API_KEY QDRANT_READ_KEY QDRANT_WRITE_KEY CHAT_ACCESS_KEY GROQ_API_KEY; do
-  printf '%s=%s\n' "$key" "$(openssl rand -hex 32)"
+  value=$(openssl rand -hex 32)
+  printf '%s=%s\n' "$key" "$value"
 done > "$work/keys"
+unset value
 kubectl -n rag-docs create secret generic rag-keys --from-env-file="$work/keys"
+rm -f "$work/keys"
+step 'Application deployment and smoke tests'
 bash scripts/deploy.sh k3s
+step 'Monitoring deployment'
 bash scripts/monitor.sh
+step 'Grafana health and port forwarding'
 kubectl -n monitoring port-forward deployment/rag-monitor 19090:9090 13000:3000 >"$work/forward.log" 2>&1 &
 forward=$!
-curl -fsS --retry 8 --retry-all-errors --retry-delay 2 http://127.0.0.1:13000/api/health | jq -e '.database == "ok"'
+grafana_ready() {
+  curl -fsS --max-time 5 http://127.0.0.1:13000/api/health | jq -e '.database == "ok"' >/dev/null
+}
+retry 90 grafana_ready
+step 'Grafana dashboard provisioning'
 pass=$(kubectl -n monitoring get secret rag-grafana-login -o jsonpath='{.data.password}' | base64 -d)
-curl -fsS -u "admin:$pass" http://127.0.0.1:13000/api/dashboards/uid/rag-docs | jq -e '.dashboard.panels | length >= 6'
-for i in {1..24}; do
-  if curl -fsSG --data-urlencode 'query=up{job="rag-api"}' http://127.0.0.1:19090/api/v1/query |
-    jq -e '.data.result[0].value[1]=="1"' >/dev/null; then
-    echo 'K3s ingestion, auth, refusal, chat, Qdrant, dashboard and API scrape passed.' >> "$GITHUB_STEP_SUMMARY"
-    exit 0
-  fi
-  sleep 5
-done
-echo "::error::Prometheus could not scrape the API"
-exit 1
+test -n "$pass"
+printf 'user = "admin:%s"\n' "$pass" > "$work/grafana.conf"
+unset pass
+dashboard_ready() {
+  curl -fsS --max-time 5 --config "$work/grafana.conf" http://127.0.0.1:13000/api/dashboards/uid/rag-docs |
+    jq -e '.dashboard.panels | type == "array" and length >= 6' >/dev/null
+}
+retry 90 dashboard_ready
+step 'Prometheus API scrape'
+scrape_ready() {
+  curl -fsSG --max-time 5 --data-urlencode 'query=up{job="rag-api"}' http://127.0.0.1:19090/api/v1/query |
+    jq -e '.status == "success" and any(.data.result[]; .value[1] == "1")' >/dev/null
+}
+retry 120 scrape_ready
+echo 'K3s deployment, smoke tests, dashboard and API scrape passed.' >> "$GITHUB_STEP_SUMMARY"
