@@ -9,6 +9,15 @@ fi
 : "${RUNNER_TEMP:?}" "${GH_TOKEN:?}" "${API_IMAGE:?}" "${CHAT_IMAGE:?}"
 : "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${GITHUB_ACTOR:?}" "${GITHUB_STEP_SUMMARY:?}"
 umask 077
+web_password=${PREVIEW_WEB_PASSWORD:-}
+unset PREVIEW_WEB_PASSWORD
+chat_auth=email
+if [[ -n $web_password ]]; then
+  [[ $web_password =~ ^[0-9a-f]{64}$ && $web_password != "${PREVIEW_CHAT_KEY:-}" ]] || {
+    echo '::error::Generate a distinct 64-character lowercase hex PREVIEW_WEB_PASSWORD.'
+    exit 1
+  }
+fi
 work=$(mktemp -d "$RUNNER_TEMP/verify.XXXXXX")
 export KUBECONFIG="$work/config"
 export DOCKER_CONFIG="$work/docker"
@@ -183,24 +192,105 @@ if $chat_live; then
     </dev/null >"$work/chat-forward.log" 2>&1 &
   tunnels+=("$!")
   retry 60 curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:18501/_stcore/health
+  if [[ -n $web_password ]]; then
+    step 'Check private chat gateway and Streamlit modules'
+    PREVIEW_WEB_PASSWORD="$web_password" node scripts/chat-gateway.cjs </dev/null >"$work/gateway.log" 2>&1 &
+    gateway=$!
+    tunnels+=("$gateway")
+    printf 'user = "preview:%s"\n' "$web_password" > "$work/web.conf"
+    gateway_ready() {
+      kill -0 "$gateway" && [[ $(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:28501/) == 401 ]]
+    }
+    retry 15 gateway_ready
+    kubectl -n rag-docs exec deployment/chat -- python -c '
+from pathlib import Path
+import streamlit
+root = Path(streamlit.__file__).parent / "static"
+for widget in ("Button", "ChatInput"):
+    matches = sorted(root.rglob(widget + ".*.js"))
+    if not matches:
+        raise RuntimeError("Missing Streamlit module: " + widget)
+    print(matches[0].name)
+' > "$work/widgets"
+    [[ $(wc -l < "$work/widgets") == 2 ]]
+    while read -r asset; do
+      [[ $asset =~ ^(Button|ChatInput)\.[A-Za-z0-9_-]+\.js$ ]]
+      mime=$(curl -fsS --config "$work/web.conf" --max-time 10 -o "$work/asset" -w '%{content_type}' "http://127.0.0.1:28501/static/js/$asset")
+      [[ $mime == *javascript* && -s $work/asset ]]
+      echo "Verified $asset through authenticated loopback gateway"
+    done < "$work/widgets"
+    rm -f "$work/web.conf" "$work/asset"
+    chat_auth=password
+  fi
   ports+=(18501)
 fi
-step 'Start email-protected Cloudflare preview'
+unset web_password
+step 'Start protected Cloudflare preview'
 bash scripts/cloudflare.sh install "$work"
-for port in "${ports[@]}"; do
-  "$work/cloudflared" tunnel --url "http://127.0.0.1:$port" --allowed-mail "$PREVIEW_EMAIL" \
-    </dev/null >"$work/$port.log" 2>&1 &
-  tunnels+=("$!")
+# Require two consecutive public checks for every link before starting the clock.
+public_ready() {
+  local port
+  for port in "${ports[@]}"; do
+    echo "Checking preview port $port"
+    if [[ $port == 18501 && $chat_auth == password ]]; then
+      kill -0 "$gateway" || return 1
+      grep -Eq '^https://[a-z0-9-]+[.]trycloudflare[.]com$' "$work/$port.url" || return 1
+      curl -sS --max-time 8 -D "$work/challenge" -o /dev/null "$(cat "$work/$port.url")/" || return 1
+      grep -Eq '^HTTP/[^ ]+ 401' "$work/challenge" || return 1
+      grep -qi '^www-authenticate: Basic realm="RAG preview"' "$work/challenge" || return 1
+    fi
+    python3 scripts/check-preview.py --ready < "$work/$port.url" || return 1
+  done
+}
+for attempt in 1 2; do
+  base_count=${#tunnels[@]}
+  for port in "${ports[@]}"; do
+    destination=$port
+    auth=(--allowed-mail "$PREVIEW_EMAIL")
+    if [[ $port == 18501 && $chat_auth == password ]]; then
+      kill -0 "$gateway"
+      destination=28501
+      auth=()
+    fi
+    "$work/cloudflared" tunnel --url "http://127.0.0.1:$destination" "${auth[@]}" \
+      </dev/null >"$work/$port.log" 2>&1 &
+    tunnels+=("$!")
+  done
+  until_time=$((SECONDS + 120))
+  passes=0
+  while (( SECONDS < until_time )); do
+    registered=true
+    for port in "${ports[@]}"; do
+      if ! grep -qi 'Registered tunnel connection' "$work/$port.log" ||
+         ! grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$work/$port.log" |
+           tail -1 > "$work/$port.url"; then
+        registered=false
+      fi
+    done
+    if $registered && public_ready; then
+      passes=$((passes + 1))
+      if (( passes >= 2 )); then break 2; fi
+    else
+      passes=0
+    fi
+    sleep 6
+  done
+  if (( attempt == 2 )); then
+    echo '::error::No verified preview after two attempts. Check DNS and HTTPS results above.'
+    echo '### Preview unavailable. Registration, Google DNS or HTTPS failed twice. No URLs published.' >> "$GITHUB_STEP_SUMMARY"
+    exit 1
+  fi
+  echo '::warning::Preview endpoints unavailable. Requesting fresh tunnels once.'
+  for pid in "${tunnels[@]:base_count}"; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  tunnels=("${tunnels[@]:0:base_count}")
 done
 unset PREVIEW_EMAIL
-for port in "${ports[@]}"; do
-  retry 90 grep -qi 'Registered tunnel connection' "$work/$port.log"
-  grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$work/$port.log" | sed -n '1p' > "$work/$port.url"
-  test -s "$work/$port.url"
-done
 if $chat_live; then chat_url=$(cat "$work/18501.url"); fi
 deadline=$(( $(date +%s) + 900 ))
 jq -n --arg grafana "$(cat "$work/13000.url")" --arg prometheus "$(cat "$work/19090.url")" \
-  --arg chat "$chat_url" --argjson deadline "$deadline" '{enabled:true,$chat,$grafana,$prometheus,$deadline}' > "$out/links.json"
+  --arg chat_auth "$chat_auth" --arg chat "$chat_url" --argjson deadline "$deadline" '{enabled:true,$chat_auth,$chat,$grafana,$prometheus,$deadline}' > "$out/links.json"
 # Hand off to the hold step. Only the private runner directory contains process IDs.
 printf '%s\n' "$work" "$forward" "${tunnels[@]}" > "$RUNNER_TEMP/preview.state"

@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -52,6 +53,31 @@ def check(url, kind):
         return "error"
 
 
+def dns_status(host):
+    try:
+        with build_opener(NoRedirect()).open(
+            "https://dns.google/resolve?name=" + host + "&type=A", timeout=4
+        ) as response:
+            reply = json.load(response)
+        if reply["Status"] == 3:
+            return "NXDOMAIN"
+        if reply["Status"] != 0:
+            return "DNS failure"
+        return "OK" if any(a["type"] == 1 for a in reply.get("Answer", [])) else "no A"
+    except (OSError, ValueError, KeyError, TypeError):
+        return "unavailable"
+
+
+def probe(url):
+    if not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", url):
+        return "invalid", "skipped", False
+    dns = dns_status(url.removeprefix("https://"))
+    edge = check(url + "/", "edge")
+    return dns, edge, dns == "OK" and edge.split()[0] in {
+        "200", "301", "302", "303", "307", "308", "401", "403"
+    }
+
+
 def main():
     root = Path(os.environ["RUNNER_TEMP"])
     info = json.loads((root / "reports/links.json").read_text())
@@ -75,14 +101,14 @@ def main():
             if name == "chat":
                 local += " / JS " + check(base + "/", "entry")
             host = info[name]
-            edge = "invalid URL"
-            if re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", host):
-                edge = check(host + "/", "edge")
+            dns, edge, ready = probe(host)
+            if not ready:
+                print(f"::warning::{stamp} IST {name} DNS={dns} HTTPS={edge}", flush=True)
             log = work / f"{port}.log"
             count = "?"
             if log.is_file():
                 count = str(log.read_bytes().count(b" ERR "))
-            row = f"| {stamp} | {name} | {local} | {edge} | {count} |"
+            row = f"| {stamp} | {name} | {local} | {dns} | {edge} | {count} |"
             rows.append(row)
             print(row, flush=True)
         time.sleep(max(0, min(start + 60, info["deadline"]) - time.time()))
@@ -92,9 +118,13 @@ def main():
               "health plus the entry script. Lazy modules and browser sessions are untested. "
               "Edge checks have no login. A redirect, 401, 403 or HTML may be the email gate. "
               "Errors are cumulative cloudflared log counts.\n", file=out)
-        print("| IST | Service | Runner | Edge HTTP | ERR lines |", file=out)
-        print("|---|---|---|---|---|", *rows, sep="\n", file=out)
+        print("| IST | Service | Runner | Google DNS | Edge HTTP | ERR lines |", file=out)
+        print("|---|---|---|---|---|---|", *rows, sep="\n", file=out)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--ready"]:
+        result, status, ok = probe(sys.stdin.readline().strip())
+        print(f"Google DNS={result} HTTPS={status}")
+        sys.exit(0 if ok else 1)
     main()

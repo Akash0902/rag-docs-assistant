@@ -313,6 +313,7 @@ jobs:
           CHAT_IMAGE: ${{ needs.publish.outputs.chat }}
           PREVIEW_CHAT_KEY: ${{ secrets.PREVIEW_CHAT_KEY }}
           PREVIEW_GROQ_KEY: ${{ secrets.PREVIEW_GROQ_KEY }}
+          PREVIEW_WEB_PASSWORD: ${{ secrets.PREVIEW_WEB_PASSWORD }}
           PREVIEW_EMAIL: ${{ secrets.PREVIEW_EMAIL }}
         run: bash scripts/preview.sh start
       - name: Save monitoring reports

@@ -41,7 +41,11 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
       if [[ -n $chat ]]; then
         [[ $chat =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || exit 1
         echo "### [Open RAG Assistant]($chat/)"
-        echo 'Verify your email, then enter the chat access key.'
+        if jq -e '.chat_auth == "password"' "$file" >/dev/null; then
+          echo 'Browser login uses username `preview` and PREVIEW_WEB_PASSWORD. Then enter PREVIEW_CHAT_KEY inside the app.'
+        else
+          echo 'Verify your email, then enter the chat access key.'
+        fi
       else
         echo 'Chat disabled. Configure PREVIEW_CHAT_KEY and PREVIEW_GROQ_KEY before the next run.'
       fi
@@ -50,7 +54,7 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
       echo '| --- | --- |'
       echo '| Request rate, errors and latency | Check the rag-api target |'
       echo
-      echo "Email PIN required. Links expire **$(TZ=Asia/Kolkata date -d "@$end" '+%d %b %Y, %I:%M:%S %p IST')** or when K3s stops, whichever comes first."
+      echo "Monitoring requires an email PIN. Links expire **$(TZ=Asia/Kolkata date -d "@$end" '+%d %b %Y, %I:%M:%S %p IST')** or when K3s stops, whichever comes first."
     else
       echo 'Preview expired. Use the report above.'
     fi
