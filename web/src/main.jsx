@@ -7,6 +7,7 @@ import "highlight.js/styles/github-dark.css";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/manrope/index.css";
 import {
+  ImagePlus,
   ArrowUp,
   ArrowRight,
   ChevronDown,
@@ -338,6 +339,8 @@ function Workspace({ user, temp, leave }) {
     [model, M] = useState(0),
     [pop, O] = useState(""),
     [file, A] = useState(null),
+    [art, setArt] = useState(false),
+    [size, setSize] = useState("1024x1024"),
     [reading, R] = useState(false),
     [mic, H] = useState(false),
     [dark, T] = useState(localStorage.novaTheme === "dark");
@@ -387,6 +390,7 @@ function Workspace({ user, temp, leave }) {
       const value = id ? await api("chats/" + id) : null;
       if (n !== seq.current) return;
       C(value);
+      setArt(false);
       stick.current = true;
       A(null);
       fill("");
@@ -431,10 +435,61 @@ function Workspace({ user, temp, leave }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
+  async function selectFile(f) {
+    if (!f || reading || pending) return;
+    if (art) {
+      E("Switch off Create image to attach a file for analysis.");
+      return;
+    }
+    const session = seq.current;
+    E("");
+    R(true);
+    try {
+      const result = await extract(f);
+      if (session === seq.current) A(result);
+    } catch (x) {
+      if (session === seq.current) {
+        E(x.message);
+        A(null);
+      }
+    } finally {
+      R(false);
+    }
+  }
+  async function draw(q) {
+    seq.current++;
+    rec.current?.stop();
+    E("");
+    O("");
+    D("");
+    stick.current = true;
+    P({ question: q, answer: "", drawing: true });
+    try {
+      const saved = await api("images", "POST", {
+        prompt: q,
+        chat: current?.id || "",
+        size,
+      });
+      C(saved);
+      setArt(false);
+      load();
+    } catch (error) {
+      D(q);
+      E(error.message);
+    } finally {
+      P(null);
+    }
+  }
   async function send(retry = false) {
     const last = current?.turns.at(-1),
-      q = retry ? last.question : draft.trim();
+      q = retry
+        ? last.question
+        : draft.trim() ||
+          (file?.image
+            ? "Describe this image and explain the important details."
+            : "");
     if (!q || pending || reading) return;
+    if (art && !retry) return draw(q);
     seq.current++;
     rec.current?.stop();
     stick.current = true;
@@ -445,6 +500,7 @@ function Workspace({ user, temp, leave }) {
     const next = {
       question: q,
       answer: "",
+      vision: !!attach?.image,
       file: attach?.name || "",
       engine: model ? "large" : "default",
     };
@@ -460,6 +516,7 @@ function Workspace({ user, temp, leave }) {
         body: JSON.stringify({
           chat: current?.id || "",
           ...next,
+          image: attach?.image || "",
           attachment: attach?.text || "",
           retry,
         }),
@@ -640,10 +697,14 @@ function Workspace({ user, temp, leave }) {
             <button
               className="model"
               onClick={() => O(pop === "model" ? "" : "model")}
-              disabled={!!pending}
+              disabled={!!pending || !!file?.image || art}
             >
               <Sparkles size={16} />
-              {models[model]}
+              {art
+                ? "GPT Image 2"
+                : file?.image || pending?.vision
+                  ? "Qwen Vision"
+                  : models[model]}
               <ChevronDown size={15} />
             </button>
             {pop === "model" && (
@@ -711,23 +772,68 @@ function Workspace({ user, temp, leave }) {
                       <Orb small />
                       <div className="min-w-0 flex-1">
                         <strong>Nova</strong>
-                        <small>{models[Number(t.engine === "large")]}</small>
-                        {t.answer ? (
+                        <small>
+                          {t.picture || t.drawing
+                            ? "GPT Image 2"
+                            : t.vision
+                              ? "Qwen 3.8 27B · Vision"
+                              : models[Number(t.engine === "large")]}
+                        </small>
+                        {t.drawing ? (
+                          <div role="status" className="thinking">
+                            Creating your image… Keep this tab open.
+                          </div>
+                        ) : t.picture ? (
+                          <figure className="artwork">
+                            <img
+                              src={"/nova/images/" + t.picture}
+                              alt={t.question}
+                              onLoad={() => {
+                                if (stick.current && scroll.current)
+                                  scroll.current.scrollTop =
+                                    scroll.current.scrollHeight;
+                              }}
+                            />
+                            <figcaption>
+                              {t.size.replace("x", " × ")}
+                              <a
+                                href={"/nova/images/" + t.picture}
+                                download={"nova-" + t.picture + ".png"}
+                              >
+                                <Download size={15} />
+                                Download PNG
+                              </a>
+                              <button
+                                disabled={!!pending || reading || !!file}
+                                onClick={() => {
+                                  setArt(true);
+                                  setSize(t.size);
+                                  fill(t.question);
+                                }}
+                              >
+                                Reuse prompt
+                              </button>
+                            </figcaption>
+                          </figure>
+                        ) : t.answer ? (
                           <Reply text={t.answer} />
                         ) : (
                           <div className="thinking">Thinking…</div>
                         )}
-                        {t !== pending && (
+                        {t !== pending && !t.picture && (
                           <div className="tools">
                             <CopyBtn value={t.answer} />
                             <Voice text={t.answer} />
-                            {i === turns.length - 1 && !t.file && !pending && (
-                              <Button
-                                icon={RefreshCw}
-                                label="Regenerate"
-                                click={() => send(true)}
-                              />
-                            )}
+                            {i === turns.length - 1 &&
+                              !art &&
+                              !t.file &&
+                              !pending && (
+                                <Button
+                                  icon={RefreshCw}
+                                  label="Regenerate"
+                                  click={() => send(true)}
+                                />
+                              )}
                           </div>
                         )}
                       </div>
@@ -745,9 +851,32 @@ function Workspace({ user, temp, leave }) {
               </div>
             )}
             <div className="composer">
+              {art && (
+                <div className="artOptions">
+                  <strong>Image size</strong>
+                  <select
+                    aria-label="Image size"
+                    value={size}
+                    disabled={!!pending}
+                    onChange={(e) => setSize(e.target.value)}
+                  >
+                    <option value="1024x1024">Square · 1:1</option>
+                    <option value="1536x1024">Landscape · 3:2</option>
+                    <option value="1024x1536">Portrait · 2:3</option>
+                  </select>
+                </div>
+              )}
               {(file || reading) && (
                 <div className="file">
-                  <FileText size={16} />
+                  {file?.image && !reading ? (
+                    <img
+                      src={file.image}
+                      alt="Image preview"
+                      className="thumb"
+                    />
+                  ) : (
+                    <FileText size={16} />
+                  )}
                   <span className="truncate">
                     {reading ? "Reading…" : file.name}
                   </span>
@@ -764,7 +893,22 @@ function Workspace({ user, temp, leave }) {
                 aria-label="Message Nova"
                 ref={input}
                 rows={1}
-                placeholder="Ask Nova anything…"
+                placeholder={
+                  art
+                    ? "Describe the image, style, lighting and composition…"
+                    : file?.image
+                      ? "Ask about this image…"
+                      : "Ask Nova anything…"
+                }
+                onPaste={(e) => {
+                  const image = Array.from(e.clipboardData.files).find((f) =>
+                    f.type.startsWith("image/"),
+                  );
+                  if (image) {
+                    e.preventDefault();
+                    selectFile(image);
+                  }
+                }}
                 maxLength={2000}
                 value={draft}
                 disabled={!!pending}
@@ -785,30 +929,35 @@ function Workspace({ user, temp, leave }) {
                   type="file"
                   hidden
                   ref={picker}
-                  accept=".pdf,.docx,.txt,.md,.log,.csv,.json,.py"
+                  accept="image/jpeg,image/png,image/webp,.pdf,.docx,.txt,.md,.log,.csv,.json,.py"
                   onChange={async (e) => {
                     const f = e.target.files[0];
                     e.target.value = "";
-                    if (!f) return;
-                    E("");
-                    R(true);
-                    try {
-                      A(await extract(f));
-                    } catch (x) {
-                      E(x.message);
-                      A(null);
-                    } finally {
-                      R(false);
-                    }
+                    selectFile(f);
                   }}
                 />
                 <button
                   className="attach"
-                  disabled={!!pending || reading}
+                  title="Attach an image or document, or paste a screenshot into the message"
+                  disabled={!!pending || reading || art}
                   onClick={() => picker.current.click()}
                 >
                   <Paperclip size={17} />
                   Attach
+                </button>
+                <button
+                  className="attach artToggle"
+                  aria-pressed={art}
+                  aria-label="Create image"
+                  disabled={!!pending || reading || !!file}
+                  onClick={() => {
+                    setArt(!art);
+                    E("");
+                    O("");
+                    input.current.focus();
+                  }}
+                >
+                  <ImagePlus size={17} /> <span>Create image</span>
                 </button>
                 <div className="flex-1" />
                 <Button
@@ -819,11 +968,24 @@ function Workspace({ user, temp, leave }) {
                 />
                 <button
                   className="send"
-                  disabled={!pending && (!draft.trim() || reading)}
-                  aria-label={pending ? "Stop" : "Send"}
+                  disabled={
+                    pending?.drawing ||
+                    (!pending && ((!draft.trim() && !file?.image) || reading))
+                  }
+                  aria-label={
+                    pending?.drawing
+                      ? "Creating image"
+                      : pending
+                        ? "Stop"
+                        : art
+                          ? "Generate image"
+                          : "Send"
+                  }
                   onClick={() => (pending ? cancel.current.abort() : send())}
                 >
-                  {pending ? (
+                  {pending?.drawing ? (
+                    <Sparkles size={16} />
+                  ) : pending ? (
                     <Square fill="currentColor" size={15} />
                   ) : (
                     <ArrowUp size={21} />
@@ -831,7 +993,7 @@ function Workspace({ user, temp, leave }) {
                 </button>
               </div>
             </div>
-            {empty && (
+            {empty && !art && (
               <div className="ideas">
                 {ideas.map(([I, t, q, c]) => (
                   <button key={t} className={c} onClick={() => fill(q)}>
@@ -844,9 +1006,13 @@ function Workspace({ user, temp, leave }) {
           </div>
         </div>
         <footer>
-          {file
-            ? "Extracted text goes to Groq for this question only."
-            : "Nova can make mistakes. Check important details. Keep sensitive data out of chat."}
+          {art
+            ? "Sends only this prompt to OpenAI. API charges apply. Five attempts per workspace daily."
+            : file?.image
+              ? "The image goes to Groq when you send. Hide any secrets first."
+              : file
+                ? "Extracted text goes to Groq for this question only."
+                : "Nova can make mistakes. Check important details. Keep sensitive data out of chat."}
         </footer>
       </main>
     </div>

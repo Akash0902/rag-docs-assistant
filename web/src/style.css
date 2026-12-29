@@ -715,3 +715,61 @@ pre {
     min-height: 100dvh;
   }
 }
+.file .thumb {
+  width: 64px;
+  height: 52px;
+  object-fit: contain;
+  border-radius: 6px;
+  margin: 5px 0;
+}
+.artToggle[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 12px;
+}
+.artOptions,
+.artwork figcaption,
+.artwork a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.artOptions {
+  padding: 4px 5px 12px;
+  color: var(--muted);
+}
+.artOptions select {
+  background: var(--panel);
+  color: var(--ink);
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.artwork img {
+  max-height: 52vh;
+  max-width: 100%;
+  border-radius: 16px;
+  margin: 12px 0;
+}
+.artwork figcaption {
+  color: var(--muted);
+  gap: 14px;
+}
+.artwork a,
+.artwork button {
+  color: var(--accent);
+  font-weight: 600;
+}
+@media (max-width: 520px) {
+  .artToggle span {
+    display: none;
+  }
+  .bar .attach {
+    padding: 6px;
+  }
+  .artOptions {
+    font-size: 12px;
+  }
+}

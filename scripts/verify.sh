@@ -14,6 +14,8 @@ umask 077
   exit 1
 }
 : "${PREVIEW_WEB_PASSWORD:?}" "${PREVIEW_CHAT_KEY:?}" "${PREVIEW_GROQ_KEY:?}"
+image_key=${OPENAI_API_KEY:-}
+unset OPENAI_API_KEY
 web_password=${PREVIEW_WEB_PASSWORD:-}
 unset PREVIEW_WEB_PASSWORD
 chat_auth=disabled
@@ -125,8 +127,20 @@ done > "$work/keys"
 unset value PREVIEW_CHAT_KEY PREVIEW_GROQ_KEY
 kubectl -n rag-docs create secret generic rag-keys --from-env-file="$work/keys"
 rm -f "$work/keys"
+image_enabled=false
+if [[ -n $image_key ]]; then
+  image_enabled=true
+  printf '%s' "$image_key" > "$work/image-key"
+  unset image_key
+  kubectl -n rag-docs create secret generic nova-image --from-file=OPENAI_API_KEY="$work/image-key"
+  rm -f "$work/image-key"
+fi
 step 'Application deployment and smoke tests'
 bash scripts/deploy.sh k3s
+if $image_enabled; then
+  kubectl -n rag-docs set env deployment/chat --from=secret/nova-image
+  kubectl -n rag-docs rollout status deployment/chat --timeout=3m
+fi
 step 'Monitoring deployment'
 bash scripts/monitor-preview.sh
 step 'Grafana health and port forwarding'
