@@ -28,48 +28,26 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
   echo
   echo "[Download monitoring reports]($url)"
   echo
+  echo 'Grafana and Prometheus are internal for this test.'
+  echo
   if jq -e '.enabled == true' "$file" >/dev/null; then
-    grafana=$(jq -er '.grafana' "$file")
-    prom=$(jq -er '.prometheus' "$file")
+    chat=$(jq -er '.chat' "$file")
     end=$(jq -er '.deadline' "$file")
-    for host in "$grafana" "$prom"; do
-      [[ -z $host || $host =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || exit 1
-    done
-    [[ $end =~ ^[0-9]{10}$ ]] || exit 1
+    [[ $chat =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ && $end =~ ^[0-9]{10}$ ]] || exit 1
     if (( end > $(date +%s) )); then
-      echo '> Registered tunnels. DNS and public access may still be pending. Check the live diagnostics before entering credentials.'
+      echo "### [Open RAG Assistant]($chat/)"
+      echo 'Use username `preview` and PREVIEW_WEB_PASSWORD, then PREVIEW_CHAT_KEY inside the app.'
       echo
-      chat=$(jq -r '.chat // empty' "$file")
-      if [[ -n $chat ]]; then
-        [[ $chat =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || exit 1
-        echo "### [Open RAG Assistant]($chat/)"
-        if jq -e '.chat_auth == "password"' "$file" >/dev/null; then
-          echo 'Browser login uses username `preview` and PREVIEW_WEB_PASSWORD. Then enter PREVIEW_CHAT_KEY inside the app.'
-        else
-          echo 'Verify your email, then enter the chat access key.'
-        fi
-      elif jq -e '.chat_requested' "$file" >/dev/null; then
-        echo 'Chat unavailable. The public endpoint failed its checks.'
-      else
-        echo 'Chat disabled. Configure PREVIEW_CHAT_KEY and PREVIEW_GROQ_KEY before the next run.'
-      fi
-      echo
-      if [[ -n $grafana ]]; then
-        echo "- [Open Grafana dashboard]($grafana/d/rag-docs/devops-docs-assistant?from=now-15m&to=now&refresh=10s)"
-      else
-        echo '- Grafana unavailable. Public checks failed.'
-      fi
-      if [[ -n $prom ]]; then
-        echo "- [Open Prometheus targets]($prom/targets)"
-      else
-        echo '- Prometheus unavailable. Public checks failed.'
-      fi
-      echo
-      echo "Monitoring requires an email PIN. Links expire **$(TZ=Asia/Kolkata date -d "@$end" '+%d %b %Y, %I:%M:%S %p IST')** or when K3s stops, whichever comes first."
+      echo "Ends by $(TZ=Asia/Kolkata date -d "@$end" '+%d %b %Y, %I:%M:%S %p IST')."
     else
-      echo 'Preview expired. Use the report above.'
+      echo 'Preview ended.'
     fi
   else
-    echo 'Reports only. Add the PREVIEW_EMAIL repository secret to enable live links.'
+    echo 'No verified chatbot link. Inspect the comparison and DNS results below.'
   fi
+  echo
+  echo '#### Chat tunnel diagnostics'
+  echo '```'
+  unzip -p "$tmp/report.zip" dns.txt | tail -16 || echo 'See K3s live checks.'
+  echo '```'
 } >> "$GITHUB_STEP_SUMMARY"

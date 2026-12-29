@@ -3,6 +3,8 @@ import json
 import os
 import re
 import socket
+import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -45,33 +47,98 @@ def edge(url):
         return type(getattr(exc, "reason", exc)).__name__
 
 
-def main():
-    info = json.loads((Path(os.environ["RUNNER_TEMP"]) / "reports/links.json").read_text())
-    services = {k: info[k] for k in ("chat", "grafana", "prometheus") if info.get(k)}
-    for url in services.values():
-        if not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", url):
-            raise ValueError("Unexpected tunnel URL")
-    need_auth = info.get("chat_auth") == "password" and "chat" in services
-    verified = False
-    providers = ("runner", "google", "cloudflare")
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        while time.time() < info["deadline"]:
-            hosts = ["github.com", *(url[8:] for url in services.values())]
-            tasks = [[pool.submit(resolve, h, p) for p in providers] for h in hosts]
-            probes = [pool.submit(edge, url) for url in services.values()]
-            for i, name in enumerate(["control", *services]):
-                status = " ".join(f"{p}={f.result()}" for p, f in zip(providers, tasks[i]))
-                http = probes[i-1].result() if i else "-"
-                print(f"{name} {hosts[i]} {status} HTTPS={http}", flush=True)
-                if name == "chat" and need_auth:
-                    if http == "401-gateway":
-                        verified = True
-                    elif http.startswith("2"):
-                        raise SystemExit("::error::Unexpected anonymous success at protected chat. Stopping.")
-            time.sleep(max(0, min(45, info["deadline"] - time.time())))
-    if need_auth and not verified:
-        raise SystemExit("::error::Public chat password challenge could not be verified during preview.")
+def compare(log):
+    # Reproduce the old first-match extraction independently of the startup box.
+    old = next((u for u in re.findall(r"https://[a-z0-9-]+\.trycloudflare\.com", log)
+                if u.split("/")[2].split(".")[0] not in {"api", "login"}), "")
+    lines = log.splitlines()
+    for i, line in enumerate(lines):
+        if "quick tunnel has been created!" in line.lower():
+            for row in lines[i + 1:i + 4]:
+                found = re.search(r"https://[a-z0-9-]{1,63}\.trycloudflare\.com(?=[\s/|]|$)", row)
+                if found and found[0].split("/")[2].split(".")[0] not in {"api", "login"}:
+                    return found[0], old
+            break
+    return "", old
+
+
+def authoritative(host, ns):
+    for tcp in (False, True):
+        try:
+            cmd = ["dig", "@" + ns, host + ".", "A", "+norecurse", "+time=2", "+tries=1",
+                   "+noall", "+comments", "+answer"]
+            result = subprocess.run(cmd + (["+tcp"] if tcp else []), capture_output=True,
+                                    text=True, timeout=5, check=False)
+        except FileNotFoundError:
+            return "dig-missing"
+        except subprocess.TimeoutExpired:
+            continue
+        flags = re.search(r"flags: ([^;]*);", result.stdout)
+        code = re.search(r"status: ([A-Z]+)", result.stdout)
+        if not flags or not code:
+            continue
+        if "aa" not in flags[1].split():
+            return "non-authoritative-" + code[1]
+        if code[1] == "NOERROR":
+            return "AA-A" if re.search(r"\sIN\s+A\s+", result.stdout) else "AA-no-A"
+        return "AA-" + code[1]
+    return "no-response"
+
+
+def check(url):
+    host = url[8:]
+    with ThreadPoolExecutor(max_workers=7) as pool:
+        jobs = {n: pool.submit(authoritative, host, n + ".ns.cloudflare.com")
+                for n in ("kevin", "marjory")}
+        for provider in ("google", "cloudflare", "runner"):
+            jobs[provider] = pool.submit(resolve, host, provider)
+        jobs["HTTPS"] = pool.submit(edge, url)
+        return {k: job.result() for k, job in jobs.items()}
+
+
+def start(log, out):
+    def record(line):
+        print(line, flush=True)
+        with (out / "dns.txt").open("a") as report:
+            print(line, file=report)
+
+    url, legacy = compare(log.read_text(errors="replace"))
+    record("Assigned hostname = " + (url[8:] or "missing"))
+    record("Previous extraction = " + (legacy[8:] or "missing"))
+    if not url:
+        raise SystemExit("Startup URL unavailable. Refusing to guess.")
+    record("Comparison = " + ("MATCH" if legacy == url else "MISMATCH, using startup URL"))
+    for attempt in range(7):
+        if attempt:
+            time.sleep(12)
+        status = check(url)
+        record(time.strftime("%H:%M:%S UTC ", time.gmtime()) +
+               " ".join(f"{k}={v}" for k, v in status.items()))
+        if status["HTTPS"] == "401-gateway":
+            info = dict(enabled=True, chat=url, chat_auth="password", chat_requested=True,
+                        grafana="", prometheus="", deadline=int(time.time()) + 900)
+            (out / "links.json").write_text(json.dumps(info))
+            return
+        if status["HTTPS"].startswith("2"):
+            raise SystemExit("Unexpected anonymous access. Stop the tunnel.")
+    raise SystemExit("No verified public password challenge.")
+
+
+def hold(state, out):
+    info = json.loads((out / "links.json").read_text())
+    pids = [int(pid) for pid in state.read_text().splitlines()[1:]]
+    last = ""
+    while time.time() < info["deadline"]:
+        for pid in pids:
+            os.kill(pid, 0)
+        last = edge(info["chat"])
+        print("Chat HTTPS=" + last, flush=True)
+        if last.startswith("2"):
+            raise SystemExit("Unexpected anonymous access.")
+        time.sleep(max(0, min(30, info["deadline"] - time.time())))
+    if last != "401-gateway":
+        raise SystemExit("Final password challenge unavailable.")
 
 
 if __name__ == "__main__":
-    main()
+    {"start": start, "hold": hold}[sys.argv[1]](Path(sys.argv[2]), Path(sys.argv[3]))

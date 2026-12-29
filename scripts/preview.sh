@@ -7,41 +7,15 @@ case "$1" in
   hold)
     [[ -f $state ]] || exit 0
     mapfile -t data < "$state"
-    end=$(jq -er '.deadline' "$RUNNER_TEMP/reports/links.json")
-    python3 scripts/public-dns.py &
-    dns_pid=$!
-    python3 scripts/check-preview.py &
-    probe=$!
-    trap 'kill "$probe" "$dns_pid" 2>/dev/null || true' EXIT
-    declare -A stopped=()
-    while (( $(date +%s) < end )); do
-      if ! kill -0 "$dns_pid" 2>/dev/null; then
-        wait "$dns_pid" || exit 1
-        break
-      fi
-      for pid in "${data[@]:1}"; do
-        if [[ -z ${stopped[$pid]:-} ]] && ! kill -0 "$pid" 2>/dev/null; then
-          stopped[$pid]=1
-          echo '::warning::One preview process stopped early. Keeping remaining links active.'
-        fi
-      done
-      sleep 5
-    done
-    wait "$probe" || echo '::warning::Preview diagnostics could not finish.'
-    wait "$dns_pid" || exit 1
-    trap - EXIT
-    if (( ${#stopped[@]} )); then exit 1; fi
-    if jq -e '.chat_requested and (.chat == "")' "$RUNNER_TEMP/reports/links.json" >/dev/null; then
-      echo '::error::Requested chat was unavailable. Monitoring window completed.'
+    report="$RUNNER_TEMP/reports"
+    jq -e '.enabled == true' "$report/links.json" >/dev/null || {
+      echo '::error::No verified chatbot link. See the DNS report.'
       exit 1
-    fi ;;
+    }
+    python3 scripts/public-dns.py hold "$state" "$report" ;;
   stop)
     if [[ -f $state ]]; then
       mapfile -t data < "$state"
-      if ! kill -0 "$dns_pid" 2>/dev/null; then
-        wait "$dns_pid" || exit 1
-        break
-      fi
       for pid in "${data[@]:1}"; do kill "$pid" 2>/dev/null || true; done
       [[ ${data[0]} == "$RUNNER_TEMP"/verify.* ]] && rm -rf -- "${data[0]}"
       rm -f "$state"

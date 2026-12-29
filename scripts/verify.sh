@@ -9,6 +9,11 @@ fi
 : "${RUNNER_TEMP:?}" "${GH_TOKEN:?}" "${API_IMAGE:?}" "${CHAT_IMAGE:?}"
 : "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${GITHUB_ACTOR:?}" "${GITHUB_STEP_SUMMARY:?}"
 umask 077
+[[ ${GITHUB_REF:-} == refs/heads/feature && ${GITHUB_EVENT_NAME:-} == push ]] || {
+  echo "::error::This test runs only on feature pushes."
+  exit 1
+}
+: "${PREVIEW_WEB_PASSWORD:?}" "${PREVIEW_CHAT_KEY:?}" "${PREVIEW_GROQ_KEY:?}" "${PREVIEW_EMAIL:?}"
 web_password=${PREVIEW_WEB_PASSWORD:-}
 unset PREVIEW_WEB_PASSWORD
 chat_auth=email
@@ -185,8 +190,6 @@ else
   echo "FAIL - Grafana viewer query HTTP $code. Check the rag-prom data source and viewer permissions." > "$out/grafana-check.txt"
   echo "::warning::$(cat "$out/grafana-check.txt")"
 fi
-ports=(13000 19090)
-chat_url=''
 if $chat_live; then
   step 'Forward and check Streamlit'
   kubectl -n rag-docs port-forward --address 127.0.0.1 service/chat 18501:8501 \
@@ -223,52 +226,34 @@ for widget in ("Button", "ChatInput"):
     rm -f "$work/web.conf" "$work/asset"
     chat_auth=password
   fi
-  ports+=(18501)
 fi
 unset web_password
-step 'Start protected Cloudflare preview'
-bash scripts/cloudflare.sh install "$work"
-# Each tunnel is owned by this shell. A failed endpoint never resets a healthy one.
-declare -A workers=() names=([18501]=Chat [13000]=Grafana [19090]=Prometheus)
-start_endpoint() {
-  local p=$1 target=$1
-  local -a options=(--allowed-mail "$PREVIEW_EMAIL")
-  if [[ $p == 18501 && $chat_auth == password ]]; then
-    kill -0 "$gateway"
-    target=28501
-    options=()
-  fi
-  : > "$work/$p.log"
-  "$work/cloudflared" tunnel --url "http://127.0.0.1:$target" "${options[@]}" \
-    </dev/null >"$work/$p.log" 2>&1 &
-  workers[$p]=$!
-  : > "$work/$p.url"
-}
-# Start once per service and keep each assigned hostname for the full preview.
-for p in "${ports[@]}"; do start_endpoint "$p"; done
-unset PREVIEW_EMAIL
-registered() {
-  local p=$1 url
-  kill -0 "${workers[$p]}" 2>/dev/null || return 1
-  grep -qi 'Registered tunnel connection' "$work/$p.log" || return 1
-  url=$(grep -Eo 'https://[a-z0-9-]+[.]trycloudflare[.]com' "$work/$p.log" |
-    grep -vE '^https://(login|api)[.]trycloudflare[.]com$' | sed -n '1p') || return 1
-  [[ -n $url ]] || return 1
-  printf '%s\n' "$url" > "$work/$p.url"
-}
-for p in "${ports[@]}"; do
-  retry 90 registered "$p" || { echo "::error::${names[$p]} registration or URL missing"; exit 1; }
-  echo "${names[$p]} registered. Public reachability pending."
-done
-if [[ $chat_auth == password ]]; then
-  kill -0 "$gateway"
-  curl -sS --max-time 6 -D "$work/challenge" -o /dev/null http://127.0.0.1:28501/
-  grep -Eq '^HTTP/[^ ]+ 401' "$work/challenge"
-  grep -qi '^www-authenticate: Basic realm="RAG preview"' "$work/challenge"
+step 'Check password challenge before starting the chat tunnel'
+[[ $chat_auth == password ]]
+kill -0 "$gateway"
+curl -sS --max-time 6 -D "$work/challenge" -o /dev/null http://127.0.0.1:28501/
+grep -Eq '^HTTP/[^ ]+ 401' "$work/challenge"
+grep -qi '^www-authenticate: Basic realm="RAG preview"' "$work/challenge"
+if ! command -v dig >/dev/null; then
+  sudo apt-get update -qq && sudo apt-get install -y -qq dnsutils || echo "::warning::dig unavailable. Direct queries may be missing."
 fi
-if $chat_live; then chat_url=$(cat "$work/18501.url"); fi
-deadline=$(( $(date +%s) + 900 ))
-jq -n --arg grafana "$(cat "$work/13000.url")" --arg prometheus "$(cat "$work/19090.url")" \
-  --arg chat_auth "$chat_auth" --arg chat "$chat_url" --argjson chat_requested "$chat_live" \
-  --argjson deadline "$deadline" '{enabled:true,$chat_auth,$chat_requested,$chat,$grafana,$prometheus,$deadline}' > "$out/links.json"
-printf '%s\n' "$work" "$forward" "${tunnels[@]}" "${workers[@]}" > "$RUNNER_TEMP/preview.state"
+step 'Start one protected chatbot tunnel'
+bash scripts/cloudflare.sh install "$work"
+unset PREVIEW_EMAIL
+"$work/cloudflared" --version
+"$work/cloudflared" tunnel --url http://127.0.0.1:28501 </dev/null >"$work/18501.log" 2>&1 &
+connector=$!
+tunnels+=("$connector")
+registered() {
+  kill -0 "$connector" 2>/dev/null && grep -qi 'Registered tunnel connection' "$work/18501.log"
+}
+if retry 90 registered; then
+  step 'Compare assigned hostname and check authoritative DNS'
+  python3 scripts/public-dns.py start "$work/18501.log" "$out" || {
+    kill "$connector" 2>/dev/null || true
+    echo '::warning::Chat preview unavailable. Saving the test report before failing.'
+  }
+else
+  echo 'Connector registration failed.' > "$out/dns.txt"
+fi
+printf '%s\n' "$work" "$forward" "${tunnels[@]}" > "$RUNNER_TEMP/preview.state"
