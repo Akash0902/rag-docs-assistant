@@ -17,9 +17,11 @@ stage=initialization
 created=false
 connected=false
 forward=''
+tunnels=()
 cleanup() {
   local rc=$?
   trap - EXIT ERR
+  if (( rc == 0 )) && [[ -f "$RUNNER_TEMP/preview.state" ]]; then exit 0; fi
   set +e
   if (( rc != 0 )); then
     echo "K3s verification failed during $stage (exit $rc)." >> "$GITHUB_STEP_SUMMARY"
@@ -33,6 +35,7 @@ cleanup() {
     fi
     if [[ -f "$work/forward.log" ]]; then tail -10 "$work/forward.log"; fi
   fi
+  for pid in "${tunnels[@]}"; do kill "$pid" 2>/dev/null || true; done
   if [[ -n $forward ]]; then kill "$forward" 2>/dev/null || true; fi
   if $created; then docker rm -fv "$node" >/dev/null; fi
   rm -rf -- "$work"
@@ -100,6 +103,10 @@ rm -f "$work/keys"
 step 'Application deployment and smoke tests'
 bash scripts/deploy.sh k3s
 step 'Monitoring deployment'
+# Only this disposable cluster gets OTP-fronted viewer access.
+if [[ -n ${PREVIEW_EMAIL:-} ]]; then
+  sed -i '/- name: GF_SECURITY_ADMIN_PASSWORD/i\            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}\n            - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: "Viewer"}' monitoring/k3s/stack.yaml
+fi
 bash scripts/monitor.sh
 step 'Grafana health and port forwarding'
 kubectl -n monitoring port-forward deployment/rag-monitor 19090:9090 13000:3000 >"$work/forward.log" 2>&1 &
@@ -125,3 +132,37 @@ scrape_ready() {
 }
 retry 120 scrape_ready
 echo 'K3s deployment, smoke tests, dashboard and API scrape passed.' >> "$GITHUB_STEP_SUMMARY"
+
+step 'Export monitoring reports'
+out="$RUNNER_TEMP/reports"
+mkdir -p "$out"
+kubectl get pods,deployments,services,pvc -A > "$out/kubernetes.txt"
+curl -fsS --max-time 10 --config "$work/grafana.conf" http://127.0.0.1:13000/api/dashboards/uid/rag-docs |
+  jq -e '.dashboard' > "$out/grafana-dashboard.json"
+curl -fsSG --max-time 10 --data-urlencode 'query=up{job="rag-api"}' http://127.0.0.1:19090/api/v1/query |
+  jq -e '.data.result | map({job:.metric.job,time:.value[0],up:.value[1]})' > "$out/prometheus.json"
+curl -fsSG --max-time 10 --data-urlencode 'query=sum by (status) (rag_requests_total)' http://127.0.0.1:19090/api/v1/query |
+  jq -e '.data.result | map({status:.metric.status,requests:.value[1]})' > "$out/requests.json"
+jq -n '{enabled:false}' > "$out/links.json"
+if [[ -z ${PREVIEW_EMAIL:-} ]]; then
+  echo '::warning::Set the PREVIEW_EMAIL repository secret for live dashboards. Reports only.'
+  exit 0
+fi
+step 'Start email-protected Cloudflare preview'
+bash scripts/cloudflare.sh install "$work"
+for port in 13000 19090; do
+  "$work/cloudflared" tunnel --url "http://127.0.0.1:$port" --allowed-mail "$PREVIEW_EMAIL" \
+    </dev/null >"$work/$port.log" 2>&1 &
+  tunnels+=("$!")
+done
+unset PREVIEW_EMAIL
+for port in 13000 19090; do
+  retry 90 grep -qi 'Registered tunnel connection' "$work/$port.log"
+  grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$work/$port.log" | sed -n '1p' > "$work/$port.url"
+  test -s "$work/$port.url"
+done
+deadline=$(( $(date +%s) + 900 ))
+jq -n --arg grafana "$(cat "$work/13000.url")" --arg prometheus "$(cat "$work/19090.url")" \
+  --argjson deadline "$deadline" '{enabled:true,$grafana,$prometheus,$deadline}' > "$out/links.json"
+# Hand off to the hold step. Only the private runner directory contains process IDs.
+printf '%s\n' "$work" "$forward" "${tunnels[@]}" > "$RUNNER_TEMP/preview.state"

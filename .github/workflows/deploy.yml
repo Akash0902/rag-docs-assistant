@@ -19,6 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    name: Deploy K3s
     if: >-
       github.event_name == 'push' &&
       ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||

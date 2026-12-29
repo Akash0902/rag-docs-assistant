@@ -1,5 +1,6 @@
 name: Application CI
 on:
+  pull_request:
   push:
     branches: [feature, main]
   workflow_dispatch:
@@ -7,6 +8,7 @@ permissions:
   contents: read
 jobs:
   test:
+    name: Python tests & audit
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -50,7 +52,7 @@ jobs:
           exit "$rc"
 
   secrets:
-    name: Repository secret scan
+    name: Secret scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -66,7 +68,7 @@ jobs:
           exit-code: '1'
 
   terraform:
-    name: Terraform checks
+    name: Terraform validation
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -82,7 +84,7 @@ jobs:
       - run: terraform -chdir=infra validate
 
   manifests:
-    name: Kubernetes and monitoring schemas
+    name: K8s & monitoring YAML
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -103,7 +105,7 @@ jobs:
           jq -e '.panels | length > 0' monitoring/grafana/dashboard.json
 
   containers:
-    name: Compose, image scans and health checks
+    name: Image scans & health
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -170,6 +172,7 @@ jobs:
         run: docker compose down --volumes --remove-orphans
 
   publish:
+    name: Publish to GHCR
     if: >-
       github.event_name == 'push' &&
       ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
@@ -251,6 +254,7 @@ jobs:
           done
 
   infrastructure:
+    name: AWS
     if: >-
       github.event_name == 'push' &&
       ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
@@ -264,6 +268,7 @@ jobs:
     uses: ./.github/workflows/infrastructure.yml
 
   deploy:
+    name: EC2
     if: >-
       github.event_name == 'push' &&
       ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
@@ -284,13 +289,13 @@ jobs:
       chat: ${{ needs.publish.outputs.chat }}
 
   verify:
-    name: K3s integration and dashboard
+    name: K3s live checks
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/feature' &&
       github.event.head_commit.message == 'verify-k3s'
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
     permissions:
       contents: read
       packages: read
@@ -301,9 +306,45 @@ jobs:
       - uses: azure/setup-kubectl@v4
         with:
           version: v1.35.0
-      - name: Exercise published images on a disposable K3s node
+      - name: Verify K3s and prepare monitoring
         env:
           GH_TOKEN: ${{ github.token }}
           API_IMAGE: ${{ needs.publish.outputs.api }}
           CHAT_IMAGE: ${{ needs.publish.outputs.chat }}
-        run: bash scripts/verify.sh
+          PREVIEW_EMAIL: ${{ secrets.PREVIEW_EMAIL }}
+        run: bash scripts/preview.sh start
+      - name: Save monitoring reports
+        id: reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: monitoring-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reports/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Keep dashboards available for 15 minutes
+        run: bash scripts/preview.sh hold
+      - name: Stop preview and link report
+        if: always()
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+        run: bash scripts/preview.sh stop
+
+  links:
+    name: Dashboard links
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/feature' &&
+      github.event.head_commit.message == 'verify-k3s'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Show live URLs on run summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/links.sh

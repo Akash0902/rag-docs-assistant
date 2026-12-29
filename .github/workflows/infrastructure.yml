@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   provision:
+    name: Terraform
     if: >-
       github.event_name == 'push' &&
       ((github.ref == 'refs/heads/feature' && (vars.RELEASE_BRANCH || 'feature') == 'feature') ||
