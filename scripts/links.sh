@@ -24,7 +24,7 @@ file="$tmp/links.json"
 [[ -s $file ]] || { echo '::error::Monitoring report unavailable.'; exit 1; }
 url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$id"
 {
-  echo '## Monitoring'
+  echo '## RAG assistant and monitoring'
   echo
   echo "[Download monitoring reports]($url)"
   echo
@@ -37,6 +37,15 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
     done
     [[ $end =~ ^[0-9]{10}$ ]] || exit 1
     if (( end > $(date +%s) )); then
+      chat=$(jq -r '.chat // empty' "$file")
+      if [[ -n $chat ]]; then
+        [[ $chat =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || exit 1
+        echo "### [Open RAG Assistant]($chat/)"
+        echo 'Verify your email, then enter the chat access key.'
+      else
+        echo 'Chat disabled. Configure PREVIEW_CHAT_KEY and PREVIEW_GROQ_KEY before the next run.'
+      fi
+      echo
       echo "| [Open Grafana dashboard]($grafana/d/rag-docs/devops-docs-assistant?from=now-15m&to=now&refresh=10s) | [Open Prometheus targets]($prom/targets) |"
       echo '| --- | --- |'
       echo '| Request rate, errors and latency | Check the rag-api target |'

@@ -311,6 +311,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           API_IMAGE: ${{ needs.publish.outputs.api }}
           CHAT_IMAGE: ${{ needs.publish.outputs.chat }}
+          PREVIEW_CHAT_KEY: ${{ secrets.PREVIEW_CHAT_KEY }}
+          PREVIEW_GROQ_KEY: ${{ secrets.PREVIEW_GROQ_KEY }}
           PREVIEW_EMAIL: ${{ secrets.PREVIEW_EMAIL }}
         run: bash scripts/preview.sh start
       - name: Save monitoring reports
@@ -321,7 +323,7 @@ jobs:
           path: ${{ runner.temp }}/reports/
           if-no-files-found: error
           retention-days: 7
-      - name: Keep dashboards available for 15 minutes
+      - name: Keep chat and dashboards available for 15 minutes
         run: bash scripts/preview.sh hold
       - name: Stop preview and link report
         if: always()

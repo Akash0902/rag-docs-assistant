@@ -93,11 +93,27 @@ jq -n '{auths:{"ghcr.io":{auth:((env.GITHUB_ACTOR + ":" + env.GH_TOKEN) | @base6
 unset GH_TOKEN
 kubectl -n rag-docs create secret generic ghcr --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
 rm -f "$DOCKER_CONFIG/config.json"
+chat_live=false
+if [[ -n ${PREVIEW_EMAIL:-} && -n ${PREVIEW_CHAT_KEY:-} && -n ${PREVIEW_GROQ_KEY:-} ]]; then
+  if [[ ! $PREVIEW_CHAT_KEY =~ ^[A-Za-z0-9_-]{32,128}$ || ! $PREVIEW_GROQ_KEY =~ ^[A-Za-z0-9_-]{20,256}$ ]]; then
+    echo '::error::Check preview secret lengths and remove whitespace or unsupported characters.'
+    exit 1
+  fi
+  chat_live=true
+elif [[ -n ${PREVIEW_EMAIL:-} ]]; then
+  echo '::warning::Monitoring only. Set PREVIEW_CHAT_KEY and PREVIEW_GROQ_KEY for chat.'
+fi
 for key in APP_API_KEY QDRANT_READ_KEY QDRANT_WRITE_KEY CHAT_ACCESS_KEY GROQ_API_KEY; do
   value=$(openssl rand -hex 32)
+  if $chat_live; then
+    case "$key" in
+      CHAT_ACCESS_KEY) value=$PREVIEW_CHAT_KEY ;;
+      GROQ_API_KEY) value=$PREVIEW_GROQ_KEY ;;
+    esac
+  fi
   printf '%s=%s\n' "$key" "$value"
 done > "$work/keys"
-unset value
+unset value PREVIEW_CHAT_KEY PREVIEW_GROQ_KEY
 kubectl -n rag-docs create secret generic rag-keys --from-env-file="$work/keys"
 rm -f "$work/keys"
 step 'Application deployment and smoke tests'
@@ -148,21 +164,43 @@ if [[ -z ${PREVIEW_EMAIL:-} ]]; then
   echo '::warning::Set the PREVIEW_EMAIL repository secret for live dashboards. Reports only.'
   exit 0
 fi
+step 'Check Grafana viewer access to Prometheus'
+# Exercise Grafana's panel query path without admin credentials.
+payload=$(jq -nc '{from:"now-15m",to:"now",queries:[{refId:"A",datasource:{type:"prometheus",uid:"rag-prom"},expr:"up{job=\"rag-api\"}",instant:true,range:false,intervalMs:30000,maxDataPoints:300}]}')
+code=$(curl -sS --max-time 15 -o "$work/viewer.json" -w '%{http_code}' \
+  -H 'Content-Type: application/json' --data "$payload" http://127.0.0.1:13000/api/ds/query || true)
+if [[ $code == 200 ]] && jq -e '.results.A | (.error == null and any(.frames[]?.data.values[1][]?; . == 1))' "$work/viewer.json" >/dev/null; then
+  echo 'PASS - Grafana viewer query returned rag-api up through the local port. Browser and Cloudflare authentication were not tested.' > "$out/grafana-check.txt"
+else
+  echo "FAIL - Grafana viewer query HTTP $code. Check the rag-prom data source and viewer permissions." > "$out/grafana-check.txt"
+  echo "::warning::$(cat "$out/grafana-check.txt")"
+fi
+ports=(13000 19090)
+chat_url=''
+if $chat_live; then
+  step 'Forward and check Streamlit'
+  kubectl -n rag-docs port-forward --address 127.0.0.1 service/chat 18501:8501 \
+    </dev/null >"$work/chat-forward.log" 2>&1 &
+  tunnels+=("$!")
+  retry 60 curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:18501/_stcore/health
+  ports+=(18501)
+fi
 step 'Start email-protected Cloudflare preview'
 bash scripts/cloudflare.sh install "$work"
-for port in 13000 19090; do
+for port in "${ports[@]}"; do
   "$work/cloudflared" tunnel --url "http://127.0.0.1:$port" --allowed-mail "$PREVIEW_EMAIL" \
     </dev/null >"$work/$port.log" 2>&1 &
   tunnels+=("$!")
 done
 unset PREVIEW_EMAIL
-for port in 13000 19090; do
+for port in "${ports[@]}"; do
   retry 90 grep -qi 'Registered tunnel connection' "$work/$port.log"
   grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$work/$port.log" | sed -n '1p' > "$work/$port.url"
   test -s "$work/$port.url"
 done
+if $chat_live; then chat_url=$(cat "$work/18501.url"); fi
 deadline=$(( $(date +%s) + 900 ))
 jq -n --arg grafana "$(cat "$work/13000.url")" --arg prometheus "$(cat "$work/19090.url")" \
-  --argjson deadline "$deadline" '{enabled:true,$grafana,$prometheus,$deadline}' > "$out/links.json"
+  --arg chat "$chat_url" --argjson deadline "$deadline" '{enabled:true,$chat,$grafana,$prometheus,$deadline}' > "$out/links.json"
 # Hand off to the hold step. Only the private runner directory contains process IDs.
 printf '%s\n' "$work" "$forward" "${tunnels[@]}" > "$RUNNER_TEMP/preview.state"
