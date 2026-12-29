@@ -251,14 +251,36 @@ stop_endpoint() {
   wait "${workers[$p]}" 2>/dev/null || true
   unset "workers[$p]"
 }
+tunnel_state() {
+  local log="$work/$1.log" hint=none
+  # Keep raw connector logs private. Only emit fixed diagnostic categories.
+  if grep -Eqi '429|too many requests|rate limit' "$log"; then hint=rate-limit
+  elif grep -Eqi 'failed to request quick tunnel|error requesting quick tunnel' "$log"; then hint=allocation-error
+  elif grep -Eqi 'no such host|temporary failure in name resolution' "$log"; then hint=connector-dns
+  elif grep -Eqi 'timeout|timed out' "$log"; then hint=timeout
+  elif grep -Eqi 'unauthorized|forbidden' "$log"; then hint=authorization
+  elif grep -Eqi 'flag provided but not defined|unknown flag' "$log"; then hint=unsupported-flag
+  elif grep -Eqi ' ERR | FTL ' "$log"; then hint=connector-error
+  fi
+  echo "connector=$2 log-hint=$hint"
+}
 probe_endpoint() {
   local p=$1 url
-  kill -0 "${workers[$p]}" 2>/dev/null || return 1
-  grep -qi 'Registered tunnel connection' "$work/$p.log" || return 1
+  if ! kill -0 "${workers[$p]}" 2>/dev/null; then
+    tunnel_state "$p" exited
+    return 1
+  fi
+  if ! grep -qi 'Registered tunnel connection' "$work/$p.log"; then
+    tunnel_state "$p" awaiting-registration
+    return 1
+  fi
   # Only use the assigned URL, never later URLs logged by the login redirect.
   url=$(grep -Eo 'https://[a-z0-9-]+[.]trycloudflare[.]com' "$work/$p.log" |
-    grep -vE '^https://(login|api)[.]trycloudflare[.]com$' | sed -n '1p') || return 1
-  [[ -n $url ]] || return 1
+    grep -vE '^https://(login|api)[.]trycloudflare[.]com$' | sed -n '1p') || url=''
+  if [[ -z $url ]]; then
+    tunnel_state "$p" missing-url
+    return 1
+  fi
   printf '%s\n' "$url" > "$work/$p.url"
   python3 scripts/check-preview.py --ready < "$work/$p.url" || return 1
   if [[ $p == 18501 && $chat_auth == password ]]; then
@@ -273,7 +295,7 @@ if $chat_live; then ports=(18501 13000 19090); fi
 declare -A checks=()
 for p in "${ports[@]}"; do start_endpoint "$p"; done
 for attempt in 1 2; do
-  until_time=$((SECONDS + 60))
+  until_time=$((SECONDS + (attempt == 1 ? 60 : 180)))
   while (( SECONDS < until_time )); do
     for p in "${ports[@]}"; do
       (if probe_endpoint "$p"; then exit 0; else exit 1; fi) > "$work/$p.result" 2>&1 &
@@ -295,7 +317,13 @@ for attempt in 1 2; do
   if (( attempt == 1 )); then
     for p in "${ports[@]}"; do
       if (( streak[$p] < 2 )); then
-        echo "::warning::Retrying only the unavailable ${names[$p]} endpoint."
+        if kill -0 "${workers[$p]}" 2>/dev/null &&
+           grep -qi 'Registered tunnel connection' "$work/$p.log" &&
+           [[ -s "$work/$p.url" ]]; then
+          echo "Keeping registered ${names[$p]} tunnel while public checks continue."
+          continue
+        fi
+        echo "::warning::Restarting ${names[$p]} connector once after startup failure."
         stop_endpoint "$p"
         start_endpoint "$p"
       fi
@@ -314,7 +342,7 @@ for p in "${ports[@]}"; do
   fi
 done
 if (( count == 0 )); then
-  echo '::error::No preview passed public checks. See per-service DNS and HTTPS output.'
+  echo '::error::No preview passed public checks. See connector, DNS and HTTPS results above.'
   exit 1
 fi
 if $chat_live; then chat_url=$(cat "$work/18501.url"); fi

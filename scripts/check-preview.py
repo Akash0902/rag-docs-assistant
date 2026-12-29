@@ -49,7 +49,9 @@ def check(url, kind):
     except HTTPError as exc:
         exc.close()
         return str(exc.code)
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
+    except OSError as exc:
+        return "error-" + type(getattr(exc, "reason", exc)).__name__
+    except (ValueError, KeyError, TypeError, IndexError):
         return "error"
 
 
