@@ -28,14 +28,15 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
   echo
   echo "[Download monitoring reports]($url)"
   echo
-  echo 'Grafana and Prometheus are internal for this test.'
-  echo
   if jq -e '.enabled == true' "$file" >/dev/null; then
     chat=$(jq -er '.chat' "$file")
     end=$(jq -er '.deadline' "$file")
-    [[ $chat =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ && $end =~ ^[0-9]{10}$ ]] || exit 1
+    [[ $chat == https://same-late-chill.ngrok-free.dev && $end =~ ^[0-9]{10}$ ]] || exit 1
     if (( end > $(date +%s) )); then
       echo "### [Open RAG Assistant]($chat/)"
+      echo "- [Grafana dashboard]($chat/grafana/d/rag-docs/devops-docs-assistant?from=now-15m&to=now&refresh=10s)"
+      echo "- [Prometheus targets]($chat/prometheus/targets)"
+      echo
       echo 'Use username `preview` and PREVIEW_WEB_PASSWORD, then PREVIEW_CHAT_KEY inside the app.'
       echo
       echo "Ends by $(TZ=Asia/Kolkata date -d "@$end" '+%d %b %Y, %I:%M:%S %p IST')."
@@ -43,11 +44,11 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
       echo 'Preview ended.'
     fi
   else
-    echo 'No verified chatbot link. Inspect the comparison and DNS results below.'
+    echo 'Preview unavailable. See diagnostics below.'
   fi
   echo
-  echo '#### Chat tunnel diagnostics'
+  echo '#### Preview tunnel diagnostics'
   echo '```'
-  unzip -p "$tmp/report.zip" dns.txt | tail -16 || echo 'See K3s live checks.'
+  unzip -p "$tmp/report.zip" tunnel.txt | tail -16 || echo 'See K3s live checks.'
   echo '```'
 } >> "$GITHUB_STEP_SUMMARY"

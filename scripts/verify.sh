@@ -13,10 +13,10 @@ umask 077
   echo "::error::This test runs only on feature pushes."
   exit 1
 }
-: "${PREVIEW_WEB_PASSWORD:?}" "${PREVIEW_CHAT_KEY:?}" "${PREVIEW_GROQ_KEY:?}" "${PREVIEW_EMAIL:?}"
+: "${PREVIEW_WEB_PASSWORD:?}" "${PREVIEW_CHAT_KEY:?}" "${PREVIEW_GROQ_KEY:?}"
 web_password=${PREVIEW_WEB_PASSWORD:-}
 unset PREVIEW_WEB_PASSWORD
-chat_auth=email
+chat_auth=disabled
 if [[ -n $web_password ]]; then
   [[ $web_password =~ ^[0-9a-f]{64}$ && $web_password != "${PREVIEW_CHAT_KEY:-}" ]] || {
     echo '::error::Generate a distinct 64-character lowercase hex PREVIEW_WEB_PASSWORD.'
@@ -49,7 +49,6 @@ cleanup() {
     fi
     if [[ -f "$work/forward.log" ]]; then tail -10 "$work/forward.log"; fi
   fi
-  for pid in "${workers[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${tunnels[@]}"; do kill "$pid" 2>/dev/null || true; done
   if [[ -n $forward ]]; then kill "$forward" 2>/dev/null || true; fi
   if $created; then docker rm -fv "$node" >/dev/null; fi
@@ -108,16 +107,11 @@ jq -n '{auths:{"ghcr.io":{auth:((env.GITHUB_ACTOR + ":" + env.GH_TOKEN) | @base6
 unset GH_TOKEN
 kubectl -n rag-docs create secret generic ghcr --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
 rm -f "$DOCKER_CONFIG/config.json"
-chat_live=false
-if [[ -n ${PREVIEW_EMAIL:-} && -n ${PREVIEW_CHAT_KEY:-} && -n ${PREVIEW_GROQ_KEY:-} ]]; then
+chat_live=true
   if [[ ! $PREVIEW_CHAT_KEY =~ ^[A-Za-z0-9_-]{32,128}$ || ! $PREVIEW_GROQ_KEY =~ ^[A-Za-z0-9_-]{20,256}$ ]]; then
     echo '::error::Check preview secret lengths and remove whitespace or unsupported characters.'
     exit 1
   fi
-  chat_live=true
-elif [[ -n ${PREVIEW_EMAIL:-} ]]; then
-  echo '::warning::Monitoring only. Set PREVIEW_CHAT_KEY and PREVIEW_GROQ_KEY for chat.'
-fi
 for key in APP_API_KEY QDRANT_READ_KEY QDRANT_WRITE_KEY CHAT_ACCESS_KEY GROQ_API_KEY; do
   value=$(openssl rand -hex 32)
   if $chat_live; then
@@ -134,13 +128,9 @@ rm -f "$work/keys"
 step 'Application deployment and smoke tests'
 bash scripts/deploy.sh k3s
 step 'Monitoring deployment'
-# Only this disposable cluster gets OTP-fronted viewer access.
-if [[ -n ${PREVIEW_EMAIL:-} ]]; then
-  sed -i '/- name: GF_SECURITY_ADMIN_PASSWORD/i\            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}\n            - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: "Viewer"}' monitoring/k3s/stack.yaml
-fi
-bash scripts/monitor.sh
+bash scripts/monitor-preview.sh
 step 'Grafana health and port forwarding'
-kubectl -n monitoring port-forward deployment/rag-monitor 19090:9090 13000:3000 >"$work/forward.log" 2>&1 &
+kubectl -n monitoring port-forward --address 127.0.0.1 deployment/rag-monitor 19090:9090 13000:3000 >"$work/forward.log" 2>&1 &
 forward=$!
 grafana_ready() {
   curl -fsS --max-time 5 http://127.0.0.1:13000/api/health | jq -e '.database == "ok"' >/dev/null
@@ -175,20 +165,17 @@ curl -fsSG --max-time 10 --data-urlencode 'query=up{job="rag-api"}' http://127.0
 curl -fsSG --max-time 10 --data-urlencode 'query=sum by (status) (rag_requests_total)' http://127.0.0.1:19090/api/v1/query |
   jq -e '.data.result | map({status:.metric.status,requests:.value[1]})' > "$out/requests.json"
 jq -n '{enabled:false}' > "$out/links.json"
-if [[ -z ${PREVIEW_EMAIL:-} ]]; then
-  echo '::warning::Set the PREVIEW_EMAIL repository secret for live dashboards. Reports only.'
-  exit 0
-fi
 step 'Check Grafana viewer access to Prometheus'
 # Exercise Grafana's panel query path without admin credentials.
 payload=$(jq -nc '{from:"now-15m",to:"now",queries:[{refId:"A",datasource:{type:"prometheus",uid:"rag-prom"},expr:"up{job=\"rag-api\"}",instant:true,range:false,intervalMs:30000,maxDataPoints:300}]}')
 code=$(curl -sS --max-time 15 -o "$work/viewer.json" -w '%{http_code}' \
   -H 'Content-Type: application/json' --data "$payload" http://127.0.0.1:13000/api/ds/query || true)
 if [[ $code == 200 ]] && jq -e '.results.A | (.error == null and any(.frames[]?.data.values[1][]?; . == 1))' "$work/viewer.json" >/dev/null; then
-  echo 'PASS - Grafana viewer query returned rag-api up through the local port. Browser and Cloudflare authentication were not tested.' > "$out/grafana-check.txt"
+  echo 'PASS - Grafana viewer query returned rag-api up through the local port. Browser and public authentication were not tested.' > "$out/grafana-check.txt"
 else
   echo "FAIL - Grafana viewer query HTTP $code. Check the rag-prom data source and viewer permissions." > "$out/grafana-check.txt"
-  echo "::warning::$(cat "$out/grafana-check.txt")"
+  echo "::error::$(cat "$out/grafana-check.txt")"
+  exit 1
 fi
 if $chat_live; then
   step 'Forward and check Streamlit'
@@ -197,6 +184,13 @@ if $chat_live; then
   tunnels+=("$!")
   retry 60 curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:18501/_stcore/health
   if [[ -n $web_password ]]; then
+    step 'Validate Nginx and start the private preview router'
+    /usr/sbin/nginx -t -p "$work/" -c "$PWD/nginx/nginx.conf" -e stderr
+    /usr/sbin/nginx -p "$work/" -c "$PWD/nginx/nginx.conf" -e stderr -g 'daemon off;' </dev/null >"$work/router.log" 2>&1 &
+    router=$!
+    tunnels+=("$router")
+    retry 20 curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:28502/_stcore/health
+    kill -0 "$router"
     step 'Check private chat gateway and Streamlit modules'
     PREVIEW_WEB_PASSWORD="$web_password" node scripts/chat-gateway.cjs </dev/null >"$work/gateway.log" 2>&1 &
     gateway=$!
@@ -223,6 +217,15 @@ for widget in ("Button", "ChatInput"):
       [[ $mime == *javascript* && -s $work/asset ]]
       echo "Verified $asset through authenticated loopback gateway"
     done < "$work/widgets"
+    step 'Check Grafana and Prometheus through the protected proxy'
+    via() { curl --config "$work/web.conf" -fsS --max-time 10 "http://127.0.0.1:28501/$1"; }
+    via grafana/api/health | jq -e '.database=="ok"' >/dev/null
+    via grafana/api/dashboards/uid/rag-docs | jq -e '.dashboard.uid=="rag-docs"' >/dev/null
+    via prometheus/api/v1/targets | jq -e 'any(.data.activeTargets[]; .labels.job=="rag-api" and .health=="up")' >/dev/null
+    via grafana/d/rag-docs/devops-docs-assistant > "$work/page"
+    grep -q '/grafana/' "$work/page"
+    via prometheus/targets > "$work/page"
+    grep -qi '<html' "$work/page"
     rm -f "$work/web.conf" "$work/asset"
     chat_auth=password
   fi
@@ -234,26 +237,4 @@ kill -0 "$gateway"
 curl -sS --max-time 6 -D "$work/challenge" -o /dev/null http://127.0.0.1:28501/
 grep -Eq '^HTTP/[^ ]+ 401' "$work/challenge"
 grep -qi '^www-authenticate: Basic realm="RAG preview"' "$work/challenge"
-if ! command -v dig >/dev/null; then
-  sudo apt-get update -qq && sudo apt-get install -y -qq dnsutils || echo "::warning::dig unavailable. Direct queries may be missing."
-fi
-step 'Start one protected chatbot tunnel'
-bash scripts/cloudflare.sh install "$work"
-unset PREVIEW_EMAIL
-"$work/cloudflared" --version
-"$work/cloudflared" tunnel --url http://127.0.0.1:28501 </dev/null >"$work/18501.log" 2>&1 &
-connector=$!
-tunnels+=("$connector")
-registered() {
-  kill -0 "$connector" 2>/dev/null && grep -qi 'Registered tunnel connection' "$work/18501.log"
-}
-if retry 90 registered; then
-  step 'Compare assigned hostname and check authoritative DNS'
-  python3 scripts/public-dns.py start "$work/18501.log" "$out" || {
-    kill "$connector" 2>/dev/null || true
-    echo '::warning::Chat preview unavailable. Saving the test report before failing.'
-  }
-else
-  echo 'Connector registration failed.' > "$out/dns.txt"
-fi
 printf '%s\n' "$work" "$forward" "${tunnels[@]}" > "$RUNNER_TEMP/preview.state"

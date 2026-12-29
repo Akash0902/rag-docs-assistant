@@ -101,7 +101,7 @@ jobs:
           "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-            k8s monitoring/k3s monitoring/prometheus/service-monitor.yaml monitoring/prometheus/alerts.yaml
+            k8s monitoring/k3s monitoring/preview monitoring/prometheus/service-monitor.yaml monitoring/prometheus/alerts.yaml
           jq -e '.panels | length > 0' monitoring/grafana/dashboard.json
 
   containers:
@@ -289,6 +289,7 @@ jobs:
       chat: ${{ needs.publish.outputs.chat }}
 
   verify:
+    concurrency: rag-feature-ngrok
     name: K3s live checks
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/feature' &&
@@ -306,6 +307,14 @@ jobs:
       - uses: azure/setup-kubectl@v4
         with:
           version: v1.35.0
+      - name: Prepare Nginx for private routing
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx
+          sudo systemctl stop nginx
+          mkdir -p "$RUNNER_TEMP/nginx-test"
+          /usr/sbin/nginx -t -p "$RUNNER_TEMP/nginx-test/" -c "$PWD/nginx/nginx.conf" -e stderr
+          node --check scripts/chat-gateway.cjs
       - name: Verify K3s and prepare monitoring
         env:
           GH_TOKEN: ${{ github.token }}
@@ -314,8 +323,13 @@ jobs:
           PREVIEW_CHAT_KEY: ${{ secrets.PREVIEW_CHAT_KEY }}
           PREVIEW_GROQ_KEY: ${{ secrets.PREVIEW_GROQ_KEY }}
           PREVIEW_WEB_PASSWORD: ${{ secrets.PREVIEW_WEB_PASSWORD }}
-          PREVIEW_EMAIL: ${{ secrets.PREVIEW_EMAIL }}
         run: bash scripts/preview.sh start
+      - name: Install ngrok agent
+        run: bash scripts/ngrok.sh install
+      - name: Verify three protected ngrok routes
+        env:
+          NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+        run: bash scripts/ngrok.sh start
       - name: Save monitoring reports
         id: reports
         uses: actions/upload-artifact@v7
@@ -324,7 +338,7 @@ jobs:
           path: ${{ runner.temp }}/reports/
           if-no-files-found: error
           retention-days: 7
-      - name: Keep chat and dashboards available for 15 minutes
+      - name: Keep preview online for 15 minutes
         run: bash scripts/preview.sh hold
       - name: Stop preview and link report
         if: always()
@@ -333,7 +347,7 @@ jobs:
         run: bash scripts/preview.sh stop
 
   links:
-    name: Dashboard links
+    name: Preview links
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/feature' &&
       github.event.head_commit.message == 'verify-k3s'

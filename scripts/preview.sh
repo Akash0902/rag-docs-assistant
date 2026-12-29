@@ -5,14 +5,14 @@ state="${RUNNER_TEMP:?}/preview.state"
 case "$1" in
   start) exec bash scripts/verify.sh ;;
   hold)
-    [[ -f $state ]] || exit 0
+    [[ -f $state ]] || exit 1
     mapfile -t data < "$state"
     report="$RUNNER_TEMP/reports"
     jq -e '.enabled == true' "$report/links.json" >/dev/null || {
-      echo '::error::No verified chatbot link. See the DNS report.'
+      echo '::error::Preview unavailable. See the tunnel report.'
       exit 1
     }
-    python3 scripts/public-dns.py hold "$state" "$report" ;;
+    bash scripts/ngrok.sh hold ;;
   stop)
     if [[ -f $state ]]; then
       mapfile -t data < "$state"

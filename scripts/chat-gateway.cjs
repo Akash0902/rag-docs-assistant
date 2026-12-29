@@ -18,7 +18,7 @@ function authorized(req) {
 function sameOrigin(req) {
   const origin=req.headers.origin;
   if (req.headers['sec-fetch-site']==='cross-site' && req.headers['sec-fetch-mode']!=='navigate') return false;
-  return !origin || origin==='https://'+req.headers.host;
+  return !origin || origin==='https://same-late-chill.ngrok-free.dev';
 }
 function upstream(req,ws=false) {
   const headers={...req.headers};
@@ -27,7 +27,7 @@ function upstream(req,ws=false) {
   headers.cookie=(headers.cookie||'').split(/;\s*/).filter(v=>!v.startsWith('__Host-ragpreview=')).join('; ');
   headers['x-forwarded-proto']='https';
   if(ws) Object.assign(headers,{connection:'Upgrade',upgrade:'websocket'});
-  return http.request({hostname:'127.0.0.1',port:18501,path:req.url,method:req.method,headers,agent:false});
+  return http.request({hostname:'127.0.0.1',port:28502,path:req.url,method:req.method,headers,agent:false});
 }
 const server=http.createServer((req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
