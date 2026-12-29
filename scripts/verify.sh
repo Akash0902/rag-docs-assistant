@@ -229,7 +229,7 @@ unset web_password
 step 'Start protected Cloudflare preview'
 bash scripts/cloudflare.sh install "$work"
 # Each tunnel is owned by this shell. A failed endpoint never resets a healthy one.
-declare -A workers=() streak=() names=([18501]=Chat [13000]=Grafana [19090]=Prometheus)
+declare -A workers=() names=([18501]=Chat [13000]=Grafana [19090]=Prometheus)
 start_endpoint() {
   local p=$1 target=$1
   local -a options=(--allowed-mail "$PREVIEW_EMAIL")
@@ -242,108 +242,29 @@ start_endpoint() {
   "$work/cloudflared" tunnel --url "http://127.0.0.1:$target" "${options[@]}" \
     </dev/null >"$work/$p.log" 2>&1 &
   workers[$p]=$!
-  streak[$p]=0
   : > "$work/$p.url"
 }
-stop_endpoint() {
-  local p=$1
-  kill "${workers[$p]}" 2>/dev/null || true
-  wait "${workers[$p]}" 2>/dev/null || true
-  unset "workers[$p]"
-}
-tunnel_state() {
-  local log="$work/$1.log" hint=none
-  # Keep raw connector logs private. Only emit fixed diagnostic categories.
-  if grep -Eqi '429|too many requests|rate limit' "$log"; then hint=rate-limit
-  elif grep -Eqi 'failed to request quick tunnel|error requesting quick tunnel' "$log"; then hint=allocation-error
-  elif grep -Eqi 'no such host|temporary failure in name resolution' "$log"; then hint=connector-dns
-  elif grep -Eqi 'timeout|timed out' "$log"; then hint=timeout
-  elif grep -Eqi 'unauthorized|forbidden' "$log"; then hint=authorization
-  elif grep -Eqi 'flag provided but not defined|unknown flag' "$log"; then hint=unsupported-flag
-  elif grep -Eqi ' ERR | FTL ' "$log"; then hint=connector-error
-  fi
-  echo "connector=$2 log-hint=$hint"
-}
-probe_endpoint() {
-  local p=$1 url
-  if ! kill -0 "${workers[$p]}" 2>/dev/null; then
-    tunnel_state "$p" exited
-    return 1
-  fi
-  if ! grep -qi 'Registered tunnel connection' "$work/$p.log"; then
-    tunnel_state "$p" awaiting-registration
-    return 1
-  fi
-  # Only use the assigned URL, never later URLs logged by the login redirect.
-  url=$(grep -Eo 'https://[a-z0-9-]+[.]trycloudflare[.]com' "$work/$p.log" |
-    grep -vE '^https://(login|api)[.]trycloudflare[.]com$' | sed -n '1p') || url=''
-  if [[ -z $url ]]; then
-    tunnel_state "$p" missing-url
-    return 1
-  fi
-  printf '%s\n' "$url" > "$work/$p.url"
-  python3 scripts/check-preview.py --ready < "$work/$p.url" || return 1
-  if [[ $p == 18501 && $chat_auth == password ]]; then
-    kill -0 "$gateway" || return 1
-    curl -sS --max-time 6 -D "$work/challenge" -o /dev/null "$url/" || return 1
-    grep -Eq '^HTTP/[^ ]+ 401' "$work/challenge" || return 1
-    grep -qi '^www-authenticate: Basic realm="RAG preview"' "$work/challenge" || return 1
-  fi
-  return 0
-}
-if $chat_live; then ports=(18501 13000 19090); fi
-declare -A checks=()
+# Start once per service and keep each assigned hostname for the full preview.
 for p in "${ports[@]}"; do start_endpoint "$p"; done
-for attempt in 1 2; do
-  until_time=$((SECONDS + (attempt == 1 ? 60 : 180)))
-  while (( SECONDS < until_time )); do
-    for p in "${ports[@]}"; do
-      (if probe_endpoint "$p"; then exit 0; else exit 1; fi) > "$work/$p.result" 2>&1 &
-      checks[$p]=$!
-    done
-    complete=true
-    for p in "${ports[@]}"; do
-      if wait "${checks[$p]}"; then
-        streak[$p]=$((streak[$p]+1))
-      else
-        streak[$p]=0
-      fi
-      echo "${names[$p]} port $p: $(cat "$work/$p.result") consecutive passes=${streak[$p]}"
-      if (( streak[$p] < 2 )); then complete=false; fi
-    done
-    if $complete; then break 2; fi
-    sleep 5
-  done
-  if (( attempt == 1 )); then
-    for p in "${ports[@]}"; do
-      if (( streak[$p] < 2 )); then
-        if kill -0 "${workers[$p]}" 2>/dev/null &&
-           grep -qi 'Registered tunnel connection' "$work/$p.log" &&
-           [[ -s "$work/$p.url" ]]; then
-          echo "Keeping registered ${names[$p]} tunnel while public checks continue."
-          continue
-        fi
-        echo "::warning::Restarting ${names[$p]} connector once after startup failure."
-        stop_endpoint "$p"
-        start_endpoint "$p"
-      fi
-    done
-  fi
-done
 unset PREVIEW_EMAIL
-count=0
+registered() {
+  local p=$1 url
+  kill -0 "${workers[$p]}" 2>/dev/null || return 1
+  grep -qi 'Registered tunnel connection' "$work/$p.log" || return 1
+  url=$(grep -Eo 'https://[a-z0-9-]+[.]trycloudflare[.]com' "$work/$p.log" |
+    grep -vE '^https://(login|api)[.]trycloudflare[.]com$' | sed -n '1p') || return 1
+  [[ -n $url ]] || return 1
+  printf '%s\n' "$url" > "$work/$p.url"
+}
 for p in "${ports[@]}"; do
-  if (( streak[$p] >= 2 )) && kill -0 "${workers[$p]}" 2>/dev/null; then
-    count=$((count+1))
-  else
-    echo "::warning::${names[$p]} unavailable after public checks. Link withheld."
-    : > "$work/$p.url"
-    stop_endpoint "$p"
-  fi
+  retry 90 registered "$p" || { echo "::error::${names[$p]} registration or URL missing"; exit 1; }
+  echo "${names[$p]} registered. Public reachability pending."
 done
-if (( count == 0 )); then
-  echo '::error::No preview passed public checks. See connector, DNS and HTTPS results above.'
-  exit 1
+if [[ $chat_auth == password ]]; then
+  kill -0 "$gateway"
+  curl -sS --max-time 6 -D "$work/challenge" -o /dev/null http://127.0.0.1:28501/
+  grep -Eq '^HTTP/[^ ]+ 401' "$work/challenge"
+  grep -qi '^www-authenticate: Basic realm="RAG preview"' "$work/challenge"
 fi
 if $chat_live; then chat_url=$(cat "$work/18501.url"); fi
 deadline=$(( $(date +%s) + 900 ))

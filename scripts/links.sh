@@ -37,6 +37,8 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
     done
     [[ $end =~ ^[0-9]{10}$ ]] || exit 1
     if (( end > $(date +%s) )); then
+      echo '> Registered tunnels. DNS and public access may still be pending. Check the live diagnostics before entering credentials.'
+      echo
       chat=$(jq -r '.chat // empty' "$file")
       if [[ -n $chat ]]; then
         [[ $chat =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || exit 1
