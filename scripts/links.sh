@@ -33,7 +33,7 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
     prom=$(jq -er '.prometheus' "$file")
     end=$(jq -er '.deadline' "$file")
     for host in "$grafana" "$prom"; do
-      [[ $host =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || exit 1
+      [[ -z $host || $host =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || exit 1
     done
     [[ $end =~ ^[0-9]{10}$ ]] || exit 1
     if (( end > $(date +%s) )); then
@@ -46,13 +46,22 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
         else
           echo 'Verify your email, then enter the chat access key.'
         fi
+      elif jq -e '.chat_requested' "$file" >/dev/null; then
+        echo 'Chat unavailable. The public endpoint failed its checks.'
       else
         echo 'Chat disabled. Configure PREVIEW_CHAT_KEY and PREVIEW_GROQ_KEY before the next run.'
       fi
       echo
-      echo "| [Open Grafana dashboard]($grafana/d/rag-docs/devops-docs-assistant?from=now-15m&to=now&refresh=10s) | [Open Prometheus targets]($prom/targets) |"
-      echo '| --- | --- |'
-      echo '| Request rate, errors and latency | Check the rag-api target |'
+      if [[ -n $grafana ]]; then
+        echo "- [Open Grafana dashboard]($grafana/d/rag-docs/devops-docs-assistant?from=now-15m&to=now&refresh=10s)"
+      else
+        echo '- Grafana unavailable. Public checks failed.'
+      fi
+      if [[ -n $prom ]]; then
+        echo "- [Open Prometheus targets]($prom/targets)"
+      else
+        echo '- Prometheus unavailable. Public checks failed.'
+      fi
       echo
       echo "Monitoring requires an email PIN. Links expire **$(TZ=Asia/Kolkata date -d "@$end" '+%d %b %Y, %I:%M:%S %p IST')** or when K3s stops, whichever comes first."
     else

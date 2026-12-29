@@ -11,14 +11,23 @@ case "$1" in
     python3 scripts/check-preview.py &
     probe=$!
     trap 'kill "$probe" 2>/dev/null || true' EXIT
+    declare -A stopped=()
     while (( $(date +%s) < end )); do
       for pid in "${data[@]:1}"; do
-        kill -0 "$pid" 2>/dev/null || { echo "::error::A tunnel or port forward stopped early."; exit 1; }
+        if [[ -z ${stopped[$pid]:-} ]] && ! kill -0 "$pid" 2>/dev/null; then
+          stopped[$pid]=1
+          echo '::warning::One preview process stopped early. Keeping remaining links active.'
+        fi
       done
       sleep 5
     done
     wait "$probe" || echo '::warning::Preview diagnostics could not finish.'
-    trap - EXIT ;;
+    trap - EXIT
+    if (( ${#stopped[@]} )); then exit 1; fi
+    if jq -e '.chat_requested and (.chat == "")' "$RUNNER_TEMP/reports/links.json" >/dev/null; then
+      echo '::error::Requested chat was unavailable. Monitoring window completed.'
+      exit 1
+    fi ;;
   stop)
     if [[ -f $state ]]; then
       mapfile -t data < "$state"

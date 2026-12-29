@@ -44,6 +44,7 @@ cleanup() {
     fi
     if [[ -f "$work/forward.log" ]]; then tail -10 "$work/forward.log"; fi
   fi
+  for pid in "${workers[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${tunnels[@]}"; do kill "$pid" 2>/dev/null || true; done
   if [[ -n $forward ]]; then kill "$forward" 2>/dev/null || true; fi
   if $created; then docker rm -fv "$node" >/dev/null; fi
@@ -227,70 +228,98 @@ fi
 unset web_password
 step 'Start protected Cloudflare preview'
 bash scripts/cloudflare.sh install "$work"
-# Require two consecutive public checks for every link before starting the clock.
-public_ready() {
-  local port
-  for port in "${ports[@]}"; do
-    echo "Checking preview port $port"
-    if [[ $port == 18501 && $chat_auth == password ]]; then
-      kill -0 "$gateway" || return 1
-      grep -Eq '^https://[a-z0-9-]+[.]trycloudflare[.]com$' "$work/$port.url" || return 1
-      curl -sS --max-time 8 -D "$work/challenge" -o /dev/null "$(cat "$work/$port.url")/" || return 1
-      grep -Eq '^HTTP/[^ ]+ 401' "$work/challenge" || return 1
-      grep -qi '^www-authenticate: Basic realm="RAG preview"' "$work/challenge" || return 1
-    fi
-    python3 scripts/check-preview.py --ready < "$work/$port.url" || return 1
-  done
+# Each tunnel is owned by this shell. A failed endpoint never resets a healthy one.
+declare -A workers=() streak=() names=([18501]=Chat [13000]=Grafana [19090]=Prometheus)
+start_endpoint() {
+  local p=$1 target=$1
+  local -a options=(--allowed-mail "$PREVIEW_EMAIL")
+  if [[ $p == 18501 && $chat_auth == password ]]; then
+    kill -0 "$gateway"
+    target=28501
+    options=()
+  fi
+  : > "$work/$p.log"
+  "$work/cloudflared" tunnel --url "http://127.0.0.1:$target" "${options[@]}" \
+    </dev/null >"$work/$p.log" 2>&1 &
+  workers[$p]=$!
+  streak[$p]=0
+  : > "$work/$p.url"
 }
+stop_endpoint() {
+  local p=$1
+  kill "${workers[$p]}" 2>/dev/null || true
+  wait "${workers[$p]}" 2>/dev/null || true
+  unset "workers[$p]"
+}
+probe_endpoint() {
+  local p=$1 url
+  kill -0 "${workers[$p]}" 2>/dev/null || return 1
+  grep -qi 'Registered tunnel connection' "$work/$p.log" || return 1
+  # Only use the assigned URL, never later URLs logged by the login redirect.
+  url=$(grep -Eo 'https://[a-z0-9-]+[.]trycloudflare[.]com' "$work/$p.log" |
+    grep -vE '^https://(login|api)[.]trycloudflare[.]com$' | sed -n '1p') || return 1
+  [[ -n $url ]] || return 1
+  printf '%s\n' "$url" > "$work/$p.url"
+  python3 scripts/check-preview.py --ready < "$work/$p.url" || return 1
+  if [[ $p == 18501 && $chat_auth == password ]]; then
+    kill -0 "$gateway" || return 1
+    curl -sS --max-time 6 -D "$work/challenge" -o /dev/null "$url/" || return 1
+    grep -Eq '^HTTP/[^ ]+ 401' "$work/challenge" || return 1
+    grep -qi '^www-authenticate: Basic realm="RAG preview"' "$work/challenge" || return 1
+  fi
+  return 0
+}
+if $chat_live; then ports=(18501 13000 19090); fi
+declare -A checks=()
+for p in "${ports[@]}"; do start_endpoint "$p"; done
 for attempt in 1 2; do
-  base_count=${#tunnels[@]}
-  for port in "${ports[@]}"; do
-    destination=$port
-    auth=(--allowed-mail "$PREVIEW_EMAIL")
-    if [[ $port == 18501 && $chat_auth == password ]]; then
-      kill -0 "$gateway"
-      destination=28501
-      auth=()
-    fi
-    "$work/cloudflared" tunnel --url "http://127.0.0.1:$destination" "${auth[@]}" \
-      </dev/null >"$work/$port.log" 2>&1 &
-    tunnels+=("$!")
-  done
-  until_time=$((SECONDS + 120))
-  passes=0
+  until_time=$((SECONDS + 60))
   while (( SECONDS < until_time )); do
-    registered=true
-    for port in "${ports[@]}"; do
-      if ! grep -qi 'Registered tunnel connection' "$work/$port.log" ||
-         ! grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$work/$port.log" |
-           tail -1 > "$work/$port.url"; then
-        registered=false
+    for p in "${ports[@]}"; do
+      (if probe_endpoint "$p"; then exit 0; else exit 1; fi) > "$work/$p.result" 2>&1 &
+      checks[$p]=$!
+    done
+    complete=true
+    for p in "${ports[@]}"; do
+      if wait "${checks[$p]}"; then
+        streak[$p]=$((streak[$p]+1))
+      else
+        streak[$p]=0
+      fi
+      echo "${names[$p]} port $p: $(cat "$work/$p.result") consecutive passes=${streak[$p]}"
+      if (( streak[$p] < 2 )); then complete=false; fi
+    done
+    if $complete; then break 2; fi
+    sleep 5
+  done
+  if (( attempt == 1 )); then
+    for p in "${ports[@]}"; do
+      if (( streak[$p] < 2 )); then
+        echo "::warning::Retrying only the unavailable ${names[$p]} endpoint."
+        stop_endpoint "$p"
+        start_endpoint "$p"
       fi
     done
-    if $registered && public_ready; then
-      passes=$((passes + 1))
-      if (( passes >= 2 )); then break 2; fi
-    else
-      passes=0
-    fi
-    sleep 6
-  done
-  if (( attempt == 2 )); then
-    echo '::error::No verified preview after two attempts. Check DNS and HTTPS results above.'
-    echo '### Preview unavailable. Registration, Google DNS or HTTPS failed twice. No URLs published.' >> "$GITHUB_STEP_SUMMARY"
-    exit 1
   fi
-  echo '::warning::Preview endpoints unavailable. Requesting fresh tunnels once.'
-  for pid in "${tunnels[@]:base_count}"; do
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
-  done
-  tunnels=("${tunnels[@]:0:base_count}")
 done
 unset PREVIEW_EMAIL
+count=0
+for p in "${ports[@]}"; do
+  if (( streak[$p] >= 2 )) && kill -0 "${workers[$p]}" 2>/dev/null; then
+    count=$((count+1))
+  else
+    echo "::warning::${names[$p]} unavailable after public checks. Link withheld."
+    : > "$work/$p.url"
+    stop_endpoint "$p"
+  fi
+done
+if (( count == 0 )); then
+  echo '::error::No preview passed public checks. See per-service DNS and HTTPS output.'
+  exit 1
+fi
 if $chat_live; then chat_url=$(cat "$work/18501.url"); fi
 deadline=$(( $(date +%s) + 900 ))
 jq -n --arg grafana "$(cat "$work/13000.url")" --arg prometheus "$(cat "$work/19090.url")" \
-  --arg chat_auth "$chat_auth" --arg chat "$chat_url" --argjson deadline "$deadline" '{enabled:true,$chat_auth,$chat,$grafana,$prometheus,$deadline}' > "$out/links.json"
-# Hand off to the hold step. Only the private runner directory contains process IDs.
-printf '%s\n' "$work" "$forward" "${tunnels[@]}" > "$RUNNER_TEMP/preview.state"
+  --arg chat_auth "$chat_auth" --arg chat "$chat_url" --argjson chat_requested "$chat_live" \
+  --argjson deadline "$deadline" '{enabled:true,$chat_auth,$chat_requested,$chat,$grafana,$prometheus,$deadline}' > "$out/links.json"
+printf '%s\n' "$work" "$forward" "${tunnels[@]}" "${workers[@]}" > "$RUNNER_TEMP/preview.state"

@@ -85,7 +85,7 @@ def main():
         return
     services = [("grafana", 13000, "/api/ds/query", "viewer"),
                 ("prometheus", 19090, "/api/v1/targets", "targets")]
-    if info.get("chat"):
+    if info.get("chat_requested", info.get("chat")):
         services.append(("chat", 18501, "/_stcore/health", "health"))
     work = Path((root / "preview.state").read_text().splitlines()[0])
     zone = timezone(timedelta(hours=5, minutes=30))
@@ -101,7 +101,7 @@ def main():
             if name == "chat":
                 local += " / JS " + check(base + "/", "entry")
             host = info[name]
-            dns, edge, ready = probe(host)
+            dns, edge, ready = probe(host) if host else ("withheld", "-", True)
             if not ready:
                 print(f"::warning::{stamp} IST {name} DNS={dns} HTTPS={edge}", flush=True)
             log = work / f"{port}.log"
