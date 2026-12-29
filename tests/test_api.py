@@ -6,8 +6,9 @@ from contextlib import contextmanager
 from unittest.mock import Mock
 
 import httpx
-from app.api import GroqProvider, Runtime, create_app
 from fastapi.testclient import TestClient
+
+from app.api import GroqProvider, Runtime, create_app
 
 HIT = {"source": "docker.md", "chunk_id": "chunk-1", "text": "Run docker logs NAME.", "score": 0.8}
 WEAK = dict(HIT, chunk_id="weak", text="Unrelated passage.", score=0.1)
