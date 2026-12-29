@@ -323,6 +323,7 @@ jobs:
           PREVIEW_CHAT_KEY: ${{ secrets.PREVIEW_CHAT_KEY }}
           PREVIEW_GROQ_KEY: ${{ secrets.PREVIEW_GROQ_KEY }}
           PREVIEW_WEB_PASSWORD: ${{ secrets.PREVIEW_WEB_PASSWORD }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: bash scripts/preview.sh start
       - name: Install ngrok agent
         run: bash scripts/ngrok.sh install
