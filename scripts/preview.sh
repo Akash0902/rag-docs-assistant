@@ -8,12 +8,17 @@ case "$1" in
     [[ -f $state ]] || exit 0
     mapfile -t data < "$state"
     end=$(jq -er '.deadline' "$RUNNER_TEMP/reports/links.json")
+    python3 scripts/check-preview.py &
+    probe=$!
+    trap 'kill "$probe" 2>/dev/null || true' EXIT
     while (( $(date +%s) < end )); do
       for pid in "${data[@]:1}"; do
-        kill -0 "$pid" 2>/dev/null || { echo '::error::A dashboard tunnel or port forward stopped early.'; exit 1; }
+        kill -0 "$pid" 2>/dev/null || { echo "::error::A tunnel or port forward stopped early."; exit 1; }
       done
       sleep 5
-    done ;;
+    done
+    wait "$probe" || echo '::warning::Preview diagnostics could not finish.'
+    trap - EXIT ;;
   stop)
     if [[ -f $state ]]; then
       mapfile -t data < "$state"
