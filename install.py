@@ -1,7 +1,7 @@
 """Run from the repository root with Python 3.12. Never commits or pushes."""
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 src = Path(__file__).resolve().parent
 root = Path.cwd()
