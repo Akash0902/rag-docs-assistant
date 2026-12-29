@@ -6,9 +6,8 @@ from contextlib import contextmanager
 from unittest.mock import Mock
 
 import httpx
-from fastapi.testclient import TestClient
-
 from app.api import GroqProvider, Runtime, create_app
+from fastapi.testclient import TestClient
 
 HIT = {"source": "docker.md", "chunk_id": "chunk-1", "text": "Run docker logs NAME.", "score": 0.8}
 WEAK = dict(HIT, chunk_id="weak", text="Unrelated passage.", score=0.1)
@@ -92,3 +91,27 @@ class ApiTests(unittest.TestCase):
         self.search.side_effect = OSError()
         self.assertEqual(self.ask().status_code, 503)
         self.assertFalse(self.sent)
+
+    def test_general_chat_without_matching_docs(self):
+        self.search.return_value = [WEAK]
+        self.raw = "The Moon moves between the Earth and Sun."
+        result = self.client.post("/ask", headers={"X-API-Key": KEY},
+                                  json={"mode": "chat", "question": "Explain solar eclipses."})
+        self.assertEqual(result.json(), {"answer": self.raw, "status": "generated", "citations": []})
+        self.assertNotIn("response_format", self.sent[0])
+        self.assertNotIn(WEAK["text"], str(self.sent))
+
+    def test_chat_uses_relevant_context_and_history(self):
+        self.raw = "Use docker logs."
+        body = {"mode": "chat", "question": "How do I see its logs?",
+                "history": [{"question": "Which tool?", "answer": "Docker."}]}
+        response = self.client.post("/ask", headers={"X-API-Key": KEY}, json=body)
+        self.assertEqual(response.status_code, 200)
+        messages = self.sent[0]["messages"]
+        self.assertEqual(messages[2], {"role": "assistant", "content": "Docker."})
+        self.assertIn(HIT["text"], messages[-1]["content"])
+        self.assertNotIn(HIT["source"], str(messages))
+        self.assertNotIn(WEAK["text"], str(messages))
+        body["history"] *= 4
+        self.assertEqual(self.client.post("/ask", headers={"X-API-Key": KEY},
+                                          json=body).status_code, 422)

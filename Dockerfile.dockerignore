@@ -10,3 +10,11 @@
 !docs/**
 !chat.py
 !start-api.sh
+
+!nova_server.py
+!web/
+!web/package*.json
+!web/vite.config.js
+!web/index.html
+!web/src/
+!web/src/**

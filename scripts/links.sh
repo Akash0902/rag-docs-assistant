@@ -24,7 +24,7 @@ file="$tmp/links.json"
 [[ -s $file ]] || { echo '::error::Monitoring report unavailable.'; exit 1; }
 url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$id"
 {
-  echo '## RAG assistant and monitoring'
+  echo '## Nova AI and monitoring'
   echo
   echo "[Download monitoring reports]($url)"
   echo
@@ -33,11 +33,11 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
     end=$(jq -er '.deadline' "$file")
     [[ $chat == https://same-late-chill.ngrok-free.dev && $end =~ ^[0-9]{10}$ ]] || exit 1
     if (( end > $(date +%s) )); then
-      echo "### [Open RAG Assistant]($chat/)"
-      echo "- [Grafana dashboard]($chat/grafana/d/rag-docs/devops-docs-assistant?from=now-15m&to=now&refresh=10s)"
+      echo "### [Open Nova AI]($chat/)"
+      echo "- [Grafana dashboard]($chat/grafana/d/rag-docs/nova-ai?from=now-15m&to=now&refresh=10s)"
       echo "- [Prometheus targets]($chat/prometheus/targets)"
       echo
-      echo 'Use username `preview` and PREVIEW_WEB_PASSWORD, then PREVIEW_CHAT_KEY inside the app.'
+      echo 'Use username `preview` and PREVIEW_WEB_PASSWORD, then create a Nova account using PREVIEW_CHAT_KEY as the invite. Accounts expire with this preview.'
       echo
       echo "Ends by $(TZ=Asia/Kolkata date -d "@$end" '+%d %b %Y, %I:%M:%S %p IST')."
     else

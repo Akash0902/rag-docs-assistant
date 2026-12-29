@@ -1,5 +1,5 @@
 {
-  "title": "DevOps Docs Assistant",
+  "title": "Nova AI",
   "uid": "rag-docs",
   "schemaVersion": 39,
   "refresh": "30s",
@@ -13,7 +13,8 @@
         "name": "metrics",
         "type": "datasource",
         "query": "prometheus",
-        "label": "Prometheus"
+        "label": "Prometheus",
+        "hide": 2
       }
     ]
   },
@@ -97,7 +98,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(rag_requests_total{status=~\"5..\"}[5m])) / sum(rate(rag_requests_total[5m]))",
+          "expr": "(sum(rate(rag_requests_total{job=\"rag-api\",status=~\"5..\"}[5m])) or vector(0)) / (sum(rate(rag_requests_total{job=\"rag-api\"}[5m])) > 0)",
           "datasource": {
             "type": "prometheus",
             "uid": "${metrics}"

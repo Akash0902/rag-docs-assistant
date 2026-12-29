@@ -1,3 +1,10 @@
+FROM node:24-bookworm-slim AS web
+WORKDIR /build
+COPY web/package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
 FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 FROM python:3.12-slim-bookworm AS base
 COPY --from=uv /uv /usr/local/bin/uv
@@ -19,7 +26,8 @@ USER 10001:10001
 CMD ["sh", "/usr/local/bin/start-api.sh"]
 
 FROM base AS chat
-RUN uv sync --locked --no-dev --extra frontend
-COPY chat.py ./
+RUN uv sync --locked --no-dev --extra backend && uv pip install --no-deps psycopg==3.3.11 psycopg-binary==3.3.11
+COPY nova_server.py ./
+COPY --from=web /build/dist ./web/dist
 USER 10001:10001
-CMD ["python", "-m", "streamlit", "run", "chat.py", "--server.address=0.0.0.0", "--server.port=8501", "--browser.gatherUsageStats=false"]
+CMD ["python", "-m", "uvicorn", "nova_server:app", "--host", "0.0.0.0", "--port", "8501", "--no-access-log"]

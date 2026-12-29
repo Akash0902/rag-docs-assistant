@@ -178,7 +178,7 @@ else
   exit 1
 fi
 if $chat_live; then
-  step 'Forward and check Streamlit'
+  step 'Forward and check NOVA'
   kubectl -n rag-docs port-forward --address 127.0.0.1 service/chat 18501:8501 \
     </dev/null >"$work/chat-forward.log" 2>&1 &
   tunnels+=("$!")
@@ -191,7 +191,7 @@ if $chat_live; then
     tunnels+=("$router")
     retry 20 curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:28502/_stcore/health
     kill -0 "$router"
-    step 'Check private chat gateway and Streamlit modules'
+    step 'Check private chat gateway and NOVA web assets'
     PREVIEW_WEB_PASSWORD="$web_password" node scripts/chat-gateway.cjs </dev/null >"$work/gateway.log" 2>&1 &
     gateway=$!
     tunnels+=("$gateway")
@@ -200,29 +200,18 @@ if $chat_live; then
       kill -0 "$gateway" && [[ $(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:28501/) == 401 ]]
     }
     retry 15 gateway_ready
-    kubectl -n rag-docs exec deployment/chat -- python -c '
-from pathlib import Path
-import streamlit
-root = Path(streamlit.__file__).parent / "static"
-for widget in ("Button", "ChatInput"):
-    matches = sorted(root.rglob(widget + ".*.js"))
-    if not matches:
-        raise RuntimeError("Missing Streamlit module: " + widget)
-    print(matches[0].name)
-' > "$work/widgets"
-    [[ $(wc -l < "$work/widgets") == 2 ]]
-    while read -r asset; do
-      [[ $asset =~ ^(Button|ChatInput)\.[A-Za-z0-9_-]+\.js$ ]]
-      mime=$(curl -fsS --config "$work/web.conf" --max-time 10 -o "$work/asset" -w '%{content_type}' "http://127.0.0.1:28501/static/js/$asset")
-      [[ $mime == *javascript* && -s $work/asset ]]
-      echo "Verified $asset through authenticated loopback gateway"
-    done < "$work/widgets"
+    curl -fsS --config "$work/web.conf" --max-time 10 http://127.0.0.1:28501/ > "$work/asset"
+    grep -q 'id="root"' "$work/asset"
+    js=$(grep -Eo '/assets/[A-Za-z0-9_-]+[.]js' "$work/asset" | head -1)
+    [[ -n $js ]]
+    curl -fsS --config "$work/web.conf" --max-time 10 -o /dev/null "http://127.0.0.1:28501$js"
+    curl -fsS --config "$work/web.conf" --max-time 10 http://127.0.0.1:28501/nova/me | jq -e '.user == null' >/dev/null
     step 'Check Grafana and Prometheus through the protected proxy'
     via() { curl --config "$work/web.conf" -fsS --max-time 10 "http://127.0.0.1:28501/$1"; }
     via grafana/api/health | jq -e '.database=="ok"' >/dev/null
     via grafana/api/dashboards/uid/rag-docs | jq -e '.dashboard.uid=="rag-docs"' >/dev/null
     via prometheus/api/v1/targets | jq -e 'any(.data.activeTargets[]; .labels.job=="rag-api" and .health=="up")' >/dev/null
-    via grafana/d/rag-docs/devops-docs-assistant > "$work/page"
+    via grafana/d/rag-docs/nova-ai > "$work/page"
     grep -q '/grafana/' "$work/page"
     via prometheus/targets > "$work/page"
     grep -qi '<html' "$work/page"

@@ -1,0 +1,23 @@
+# Use together with compose.yaml for durable local history.
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${NOVA_DB_PASSWORD:?Use 64 random hex characters}
+      POSTGRES_USER: nova
+      POSTGRES_DB: nova
+    volumes:
+      - nova-history:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U nova -d nova"]
+      interval: 5s
+      retries: 20
+  chat:
+    environment:
+      CHAT_ACCESS_KEY: ${CHAT_ACCESS_KEY:?Set a registration key}
+      DATABASE_URL: postgresql://nova:${NOVA_DB_PASSWORD}@database:5432/nova
+    depends_on:
+      database:
+        condition: service_healthy
+volumes:
+  nova-history:
