@@ -36,6 +36,11 @@ url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts
       echo "### [Open Nova AI]($chat/)"
       echo "- [Grafana dashboard]($chat/grafana/d/rag-docs/nova-ai?from=now-15m&to=now&refresh=10s)"
       echo "- [Prometheus targets]($chat/prometheus/targets)"
+      if [[ ${ENABLE_BLUE_GREEN:-false} == true ]]; then
+        echo "- [Argo CD · Nova rollout]($chat/argocd/applications/argocd/nova-web)"
+        echo "- [Preview release]($chat/preview/) · [Current live release]($chat/release.txt)"
+        echo 'Sign in to Argo CD as operator. On the nova-web Rollout choose promote-full or abort.'
+      fi
       echo
       echo 'Use username `preview` and PREVIEW_WEB_PASSWORD, then create a Nova account using PREVIEW_CHAT_KEY as the invite. Accounts expire with this preview.'
       echo

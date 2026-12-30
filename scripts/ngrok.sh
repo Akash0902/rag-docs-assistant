@@ -17,7 +17,9 @@ challenge_one() {
 }
 challenge() {
   local route
-  for route in / /grafana/api/health /prometheus/api/v1/targets; do
+  local routes=(/ /grafana/api/health /prometheus/api/v1/targets)
+  if [[ -f "$work/bg.conf" ]]; then routes+=(/argocd/ /preview/); fi
+  for route in "${routes[@]}"; do
     challenge_one "$1$route" || { echo "Password challenge pending on $route"; return 1; }
   done
 }
@@ -62,6 +64,14 @@ hold)
   while (( $(date +%s) < deadline )); do
     for pid in "${ids[@]:1}"; do kill -0 "$pid"; done
     challenge "$url" || { sleep 3; challenge "$url" || { echo '::error::Lost chat protection or connectivity.'; exit 1; }; }
+    if [[ -f "$work/bg.conf" ]]; then
+      active=$(curl -fsS --max-time 5 http://127.0.0.1:18080/release.txt)
+      [[ $active == blue || $active == green ]]
+      if [[ $active != "${previous_color:-}" ]]; then
+        echo "Active Nova frontend at $(date -u +%FT%TZ) is $active" | tee -a "$GITHUB_STEP_SUMMARY"
+        previous_color=$active
+      fi
+    fi
     sleep 30
   done ;;
 *) exit 2 ;;

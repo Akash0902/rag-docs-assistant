@@ -1,3 +1,7 @@
+# Nova full stack with Argo CD
+
+Start with [START-HERE.md](START-HERE.md) for the integrated React, FastAPI and K3s blue–green demo. The Streamlit instructions below describe the earlier local client. No installer is required.
+
 # DevOps Docs Assistant
 
 Ask about Docker, Linux, Kubernetes or GitHub Actions. Streamlit sends each question to FastAPI. MiniLM runs locally through ONNX Runtime and retrieves five candidate passages from Qdrant. Below the similarity threshold the API declines the question. Otherwise Groq selects evidence and the API checks the returned quotes and chunk IDs before displaying them.

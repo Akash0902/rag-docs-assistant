@@ -16,6 +16,9 @@ umask 077
 : "${PREVIEW_WEB_PASSWORD:?}" "${PREVIEW_CHAT_KEY:?}" "${PREVIEW_GROQ_KEY:?}"
 image_key=${OPENAI_API_KEY:-}
 unset OPENAI_API_KEY
+bg=${ENABLE_BLUE_GREEN:-false}
+operator_pw=${ARGO_OPERATOR_PASSWORD:-}
+unset ARGO_OPERATOR_PASSWORD
 web_password=${PREVIEW_WEB_PASSWORD:-}
 unset PREVIEW_WEB_PASSWORD
 chat_auth=disabled
@@ -84,8 +87,17 @@ exists() {
   kubectl --request-timeout=5s get "$@" --ignore-not-found -o name | grep .
 }
 step 'Starting K3s'
+extra_ports=()
+if [[ $bg == true ]]; then
+  [[ $operator_pw =~ ^[a-zA-Z0-9_-]{24,64}$ && $operator_pw != "$web_password" && $operator_pw != "$PREVIEW_CHAT_KEY" ]] || {
+    echo '::error::Set an independent ARGO_OPERATOR_PASSWORD (24-64 ASCII letters, digits, underscores or hyphens).'
+    exit 1
+  }
+  extra_ports=(-p 127.0.0.1:18080:30080 -p 127.0.0.1:18081:30081)
+  printf '%s' "$GH_TOKEN" > "$work/git-token"
+fi
 mkdir "$DOCKER_CONFIG"
-docker run -d --privileged --name "$node" -p 127.0.0.1:16443:6443 \
+docker run -d --privileged --name "$node" -p 127.0.0.1:16443:6443 "${extra_ports[@]}" \
   rancher/k3s:v1.35.5-k3s1 server --disable=traefik --disable=servicelb --disable=metrics-server --secrets-encryption
 created=true
 step 'Waiting for node registration'
@@ -198,9 +210,11 @@ if $chat_live; then
   tunnels+=("$!")
   retry 60 curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:18501/_stcore/health
   if [[ -n $web_password ]]; then
+    router_config="$PWD/nginx/nginx.conf"
+    if [[ $bg == true ]]; then source platform/start.sh; fi
     step 'Validate Nginx and start the private preview router'
-    /usr/sbin/nginx -t -p "$work/" -c "$PWD/nginx/nginx.conf" -e stderr
-    /usr/sbin/nginx -p "$work/" -c "$PWD/nginx/nginx.conf" -e stderr -g 'daemon off;' </dev/null >"$work/router.log" 2>&1 &
+    /usr/sbin/nginx -t -p "$work/" -c "$router_config" -e stderr
+    /usr/sbin/nginx -p "$work/" -c "$router_config" -e stderr -g 'daemon off;' </dev/null >"$work/router.log" 2>&1 &
     router=$!
     tunnels+=("$router")
     retry 20 curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:28502/_stcore/health
@@ -214,6 +228,7 @@ if $chat_live; then
       kill -0 "$gateway" && [[ $(curl -s --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:28501/) == 401 ]]
     }
     retry 15 gateway_ready
+    if [[ $bg == true ]]; then source platform/check.sh; fi
     curl -fsS --config "$work/web.conf" --max-time 10 http://127.0.0.1:28501/ > "$work/asset"
     grep -q 'id="root"' "$work/asset"
     js=$(grep -Eo '/assets/[A-Za-z0-9_-]+[.]js' "$work/asset" | head -1)

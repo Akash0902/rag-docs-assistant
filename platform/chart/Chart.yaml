@@ -1,0 +1,5 @@
+apiVersion: v2
+name: nova-web
+description: Nova frontend blue-green release lab
+type: application
+version: 1.0.0

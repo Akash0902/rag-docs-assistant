@@ -310,7 +310,7 @@ jobs:
       - name: Prepare Nginx for private routing
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq nginx
+          sudo apt-get install -y -qq nginx apache2-utils
           sudo systemctl stop nginx
           mkdir -p "$RUNNER_TEMP/nginx-test"
           /usr/sbin/nginx -t -p "$RUNNER_TEMP/nginx-test/" -c "$PWD/nginx/nginx.conf" -e stderr
@@ -323,6 +323,8 @@ jobs:
           PREVIEW_CHAT_KEY: ${{ secrets.PREVIEW_CHAT_KEY }}
           PREVIEW_GROQ_KEY: ${{ secrets.PREVIEW_GROQ_KEY }}
           PREVIEW_WEB_PASSWORD: ${{ secrets.PREVIEW_WEB_PASSWORD }}
+          ENABLE_BLUE_GREEN: ${{ vars.ENABLE_BLUE_GREEN }}
+          ARGO_OPERATOR_PASSWORD: ${{ vars.ENABLE_BLUE_GREEN == 'true' && secrets.ARGO_OPERATOR_PASSWORD || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: bash scripts/preview.sh start
       - name: Install ngrok agent
@@ -365,4 +367,5 @@ jobs:
       - name: Show live URLs on run summary
         env:
           GH_TOKEN: ${{ github.token }}
+          ENABLE_BLUE_GREEN: ${{ vars.ENABLE_BLUE_GREEN }}
         run: bash scripts/links.sh
