@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 from dotenv import dotenv_values
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 ENDPOINT = os.getenv("RAG_API_ENDPOINT", "http://127.0.0.1:8000/ask")
 ERRORS = {
     401: "The API rejected the local key. Check APP_API_KEY in the project .env and restart the API.",

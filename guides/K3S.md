@@ -1,22 +1,6 @@
 # EC2 K3s deployment • Windows and GitHub Actions
 
-This overlay targets a fresh dedicated Ubuntu 24.04 amd64 host and the supplied project layout. Keep your existing application manifests. This bundle updates all three workflow files. There is one cluster on one host. Local-path data lives on the root disk, so back up Qdrant before replacing or deleting the host. No public gateway or monitoring stack is installed.
-
-## 1. Install on feature
-
-Start with a clean working tree. Copy the ZIP contents into the project root, including the .github directory. Inspect git diff. If your current ci.yml has diverged, keep your other jobs and copy the deploy and verify jobs and the monitoring schema check from the supplied ci.yml. It calls deploy.yml with two digest references and one dedicated SSH secret. Keep AWS_ENABLED and ENABLE_K3S false during setup. Never set ENABLE_EKS to true for this path.
-
-    git switch feature
-    git status --short
-    git diff --stat
-    git add -- .github/workflows/ci.yml .github/workflows/deploy.yml .github/workflows/infrastructure.yml infra/bootstrap/github-aws.yaml infra/main.tf infra/variables.tf infra/modules/ec2/main.tf infra/modules/ec2/variables.tf infra/install-docker.sh scripts/deploy.sh scripts/verify.sh scripts/monitor.sh monitoring/k3s/stack.yaml K3S.md
-    git diff --cached --stat
-    git commit -m "verify-k3s"
-    git push origin feature
-
-Protect feature and restrict changes to workflows before trusting it with AWS access. The AWS role can change project security groups. The deploy SSH key allows administration inside the rag-docs namespace, including access to its secrets.
-
-## 2. Prepare the EC2 host
+## 1. Prepare the EC2 host
 
 Choose the same InstanceType in the CloudFormation access stack and EC2_INSTANCE_TYPE in GitHub repository variables. There is no default. The choices are t3.small, c7i-flex.large and m7i-flex.large. Verify availability, remaining credits, AMI eligibility and regional costs. A 2 GiB node has little headroom. Use at least 4 GiB for a short app test if your credits permit. Monitoring needs additional headroom. The infrastructure job checks the instance type flag only. That flag does not establish your account benefits or remaining credits.
 
@@ -30,7 +14,7 @@ Check the infrastructure job summary for instance ID and public IP. Verify the h
 
 Expect a Ready node and local-path storage. For a startup failure inspect /var/log/cloud-init-output.log and sudo journalctl -u k3s. The existing Docker success marker now requires K3s readiness too. K3s uses the upstream stable channel and bundled containerd. Docker remains available for Compose. Do not run a second copy of this stack in Compose.
 
-## 3. Authorize the dedicated deployment user once
+## 2. Authorize the dedicated deployment user once
 
 In PowerShell generate a NEW key. At the passphrase prompts press Enter twice for this automation key. Do not overwrite an existing key. Keep both files outside the repository.
 
@@ -57,7 +41,7 @@ Set these repository variables.
 | AWS_ENABLED | true |
 | RELEASE_BRANCH | feature |
 
-## 4. Deploy and verify
+## 3. Deploy and verify
 
 With no staged changes on feature, run the following.
 
@@ -75,14 +59,6 @@ Keep this SSH tunnel open while using http://127.0.0.1:8501 in your browser.
     ssh -t -i $pem -L 8501:127.0.0.1:8501 "ubuntu@$ip" "sudo k3s kubectl -n rag-docs port-forward service/chat 8501:8501"
 
 For failures, inspect pods and events with sudo k3s kubectl -n rag-docs get pods,pvc and sudo k3s kubectl -n rag-docs get events --sort-by=.lastTimestamp. Check image access, memory, disk and the ingestion job. Set AUTO_DEPLOY_K3S=true only after the first successful deployment if you want normal feature pushes to deploy. Disable it before infrastructure maintenance.
-
-## Test while waiting for AWS
-
-Use the commit in section 1 now. Leave AWS_ENABLED, ENABLE_K3S, ENABLE_EKS and both automatic deployment switches false. RELEASE_BRANCH must be feature. The exact single-line message verify-k3s on a feature push runs checks and GHCR publish, then the temporary K3s integration job. No AWS credentials, Groq key, SSH key, external Grafana account or local Docker are required. Ensure both GHCR packages allow this repository to read them. Normal GitHub Actions usage and GHCR publication still apply. An open PR also runs its normal checks.
-
-The verification job starts a privileged K3s container on a disposable GitHub-hosted runner, with the Kubernetes API bound to runner loopback. Only run on trusted commits. It creates disposable credentials, installs the API and chat images by digest, and checks ingestion, unauthorized requests, refusal, Qdrant access and Streamlit health. It then checks the provisioned dashboard and a successful Prometheus scrape. The node and its volumes are removed at the end. Results are in the push job summary. There is no live dashboard URL from this test. This exercises manifests and containers, and leaves AWS setup, the Ubuntu host, real generation, production network access and load testing for later.
-
-To repeat with a clean index use git commit --allow-empty -m "verify-k3s" and git push origin feature.
 
 ## Optional monitoring on the actual EC2 host
 

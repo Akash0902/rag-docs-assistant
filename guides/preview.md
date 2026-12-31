@@ -1,37 +1,8 @@
-# Nova full stack and Argo CD
+# Nova preview on K3s
 
-This archive contains the complete source from Akash0902/rag-docs-assistant, feature commit 980300cabda89fcfd724761cbc0f950911fea5a6, with the blue–green integration already merged. No earlier ZIP or install.py is needed. Keep your own .env, credentials and Git history private. Dependencies, deployed state, secrets and container images are excluded.
-
-## Run the integrated preview
+On `ngrok-blue-green-deployment`, pushes run the dedicated Nova ngrok blue-green workflow. The exact commit message `verify-k3s` publishes the tested images and starts the temporary preview. Other pushes run checks only. The existing Application CI handles pull requests and the feature and main branches. Keep the shared release branch setting unchanged. Avoid simultaneous previews on the shared ngrok domain.
 
 In GitHub Actions repository variables set ENABLE_BLUE_GREEN=true, RELEASE_BRANCH=feature and AWS_ENABLED=false. Leave EKS and AWS auto-deploy switches disabled. In Actions repository secrets add ARGO_OPERATOR_PASSWORD, using a unique 24–64 character random string containing letters, digits, underscores or hyphens. Keep your existing NGROK_AUTHTOKEN, PREVIEW_WEB_PASSWORD, PREVIEW_CHAT_KEY and PREVIEW_GROQ_KEY. The existing OpenAI option is unnecessary for this lab. The router is configured for same-late-chill.ngrok-free.dev.
-
-Extract this archive to a new folder. To update your existing Windows clone safely, use these PowerShell commands. They copy just the integrated changes. Stop on any error. If the checkout has changed since the snapshot, compare the files manually before merging.
-
-~~~powershell
-Expand-Archive -LiteralPath "$HOME\Downloads\nova-full-stack.zip" -DestinationPath D:\nova-review
-Set-Location D:\rag-docs-assistant
-git switch feature
-git pull --ff-only origin feature
-if ((git rev-parse HEAD) -ne '980300cabda89fcfd724761cbc0f950911fea5a6' -or (git status --porcelain) -or (Test-Path platform)) { throw 'Checkout differs. Compare before copying.' }
-$src = 'D:\nova-review\nova-full-stack'
-Copy-Item "$src\platform" . -Recurse -ErrorAction Stop
-foreach ($path in @('.github/workflows/ci.yml','scripts/verify.sh','scripts/ngrok.sh','scripts/links.sh','README.md','START-HERE.md')) {
-  Copy-Item (Join-Path $src $path) $path -ErrorAction Stop
-}
-git add .github/workflows/ci.yml scripts/verify.sh scripts/ngrok.sh scripts/links.sh platform README.md START-HERE.md
-git diff --cached --check
-git diff --cached --stat
-~~~
-
-Review the changes before running these commands. They publish container images and start a temporary public preview behind authentication.
-
-~~~powershell
-git commit -m "verify-k3s"
-git push origin feature
-~~~
-
-Use the push run summary. The existing workflow has a temporary, narrowly scoped Pillow audit exception for this preview. Review and resolve the advisory before any production use. For local development see NOVA.md, starting at the persistent Compose section. Ignore earlier ZIP installation instructions.
 
 ## Demo
 

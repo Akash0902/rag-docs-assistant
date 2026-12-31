@@ -28,3 +28,9 @@ k8s/secrets.yaml
 *.pfx
 credentials.json
 *.zip
+
+# Local workspace output
+repo-structure.txt
+*.sqlite
+*.sqlite3
+*.sqlite3-*

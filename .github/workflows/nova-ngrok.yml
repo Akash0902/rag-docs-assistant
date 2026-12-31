@@ -1,0 +1,293 @@
+name: Nova ngrok blue-green
+on:
+  push:
+    branches: [ngrok-blue-green-deployment]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Python tests & audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uv python install 3.12
+      - name: Validate Python lockfile
+        run: uv lock --check --python 3.12
+      - name: Install locked packages
+        run: uv sync --locked --all-extras --python 3.12
+      - name: Lint Python
+        run: .venv/bin/ruff check .
+      - name: Run pytest
+        run: .venv/bin/python -m pytest -q
+      - name: Check shell syntax
+        run: |
+          for script in scripts/*.sh infra/install-docker.sh start-api.sh; do bash -n "$script"; done
+      - name: Audit installed packages
+        shell: bash
+        env:
+          VERIFY_ONLY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ngrok-blue-green-deployment' && github.event.head_commit.message == 'verify-k3s' }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/audit.json"
+          rc=0
+          .venv/bin/pip-audit --local --strict --format json --output "$report" || rc=$?
+          [[ -s "$report" ]] || exit 1
+          jq -r '.dependencies[] | . as $pkg | .vulns[] | [$pkg.name,$pkg.version,.id,(.fix_versions | join(","))] | @tsv' "$report"
+          if [[ "$rc" == 0 ]]; then exit 0; fi
+          # Only this temporary preview test can proceed with the known Pillow finding.
+          # Remove after upgrading to Pillow 13.1.0 or later.
+          if [[ "$rc" == 1 && "$VERIFY_ONLY" == true && "$(date -u +%Y%m%d)" < 20270111 ]] &&
+            jq -e '([.dependencies[] | select(.skip_reason != null)] | length == 0) and
+              ([.dependencies[] | . as $pkg | .vulns[] | [$pkg.name, $pkg.version, .id, .fix_versions]]
+              == [["pillow","13.0.0","CVE-2026-137940",[]]])' "$report" >/dev/null; then
+            echo "::warning::CVE-2026-137940 remains in Pillow 13.0.0. Temporary K3s verification only. GHCR images will be published. Update to Pillow 13.1.0 when available."
+            exit 0
+          fi
+          exit "$rc"
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Scan checked-out files for credentials
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: '1'
+
+  manifests:
+    name: K8s & monitoring YAML
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 'stable'
+          cache: false
+      - name: Check built-in resources and custom resources
+        run: |
+          GOBIN="$RUNNER_TEMP" go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
+          "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            k8s monitoring/k3s monitoring/preview monitoring/prometheus/service-monitor.yaml monitoring/prometheus/alerts.yaml
+          jq -e '.panels | length > 0' monitoring/grafana/dashboard.json
+
+  publish:
+    name: Build, scan, test and publish preview images
+    needs: [test, secrets, manifests]
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api: ${{ steps.release.outputs.api }}
+      chat: ${{ steps.release.outputs.chat }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      API_IMAGE: docs-api:test
+      CHAT_IMAGE: docs-chat:test
+      GROQ_API_KEY: unused-ci-placeholder
+      RAG_SIMILARITY_THRESHOLD: '0.251786'
+      COMPOSE_PROJECT_NAME: rag-ci
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Generate disposable local service key
+        run: |
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          echo "APP_API_KEY=$key" >> "$GITHUB_ENV"
+      - name: Validate Compose and build both images
+        id: build
+        run: |
+          docker compose config --quiet
+          for target in api chat; do
+            docker build --platform linux/amd64 --target "$target" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              -t "docs-$target:test" .
+          done
+      - name: Scan API image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docs-api:test
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Scan chat image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docs-chat:test
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Start containers and verify both endpoints
+        run: |
+          docker compose up --no-build --pull never --wait --wait-timeout 480
+          curl -fsS --retry 20 --retry-delay 2 --retry-all-errors --max-time 5 http://127.0.0.1:8501/_stcore/health
+          bash scripts/health-check.sh
+          docker compose exec -T chat python - <<'PY'
+          import os
+          import httpx
+
+          endpoint = os.environ["RAG_API_ENDPOINT"]
+          with httpx.Client(timeout=30, trust_env=False) as client:
+              health = client.get(endpoint.removesuffix("/ask") + "/health")
+              health.raise_for_status()
+              assert health.json()["status"] == "ready"
+              denied = client.post(endpoint, json={"question": "Which documents are available?"})
+              assert denied.status_code == 401, denied.status_code
+          PY
+      - name: Show startup diagnostics on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 60 api chat
+      - name: Remove temporary CI containers and volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+      - uses: docker/login-action@v3
+        if: github.event.head_commit.message == 'verify-k3s'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: release
+        if: github.event.head_commit.message == 'verify-k3s'
+        name: Publish and verify API and chat tags on GHCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in api chat; do
+            repo="ghcr.io/${GITHUB_REPOSITORY,,}-$target"
+            image="$repo:$GITHUB_REF_NAME-$GITHUB_SHA"
+            local_image="docs-$target:test"
+            # Compare platform config hashes, independent of local image store IDs.
+            archive="$RUNNER_TEMP/$target.tar"
+            docker image save --platform linux/amd64 -o "$archive" "$local_image"
+            config=$(tar -xOf "$archive" manifest.json | jq -er 'if length == 1 then .[0].Config else error("Expected one platform") end')
+            expected="sha256:$(tar -xOf "$archive" -- "$config" | sha256sum | cut -d' ' -f1)"
+            rm -f "$archive"
+            echo "::notice::Publishing $image for linux/amd64"
+            docker tag "$local_image" "$image"
+            log="$RUNNER_TEMP/push-$target.log"
+            if ! docker image push --platform linux/amd64 "$image" 2>&1 | tee "$log"; then
+              echo "::error::Push failed for $image. Check this package's Manage Actions access and the registry error above."
+              exit 1
+            fi
+            digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$log" | tail -1)
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::No confirmed digest for $image"; exit 1; }
+            echo "Verifying $image"
+            pull_log="$RUNNER_TEMP/pull-$target.log"
+            docker pull --platform linux/amd64 "$image" 2>&1 | tee "$pull_log"
+            pulled=$(sed -nE 's/^Digest: (sha256:[0-9a-f]{64}).*/\1/p' "$pull_log" | tail -1)
+            echo "Manifest pushed=$digest pulled=${pulled:-missing}"
+            [[ "$pulled" == "$digest" ]] || { echo "::error::Tag did not resolve to pushed manifest for $image"; exit 1; }
+            actual=$(docker buildx imagetools inspect --raw "$repo@$digest" | jq -er '.config.digest')
+            echo "Linux AMD64 config scanned=$expected published=$actual"
+            [[ "$expected" == "$actual" ]] || { echo "::error::Published config differs from scanned $target build"; exit 1; }
+            docker pull --platform linux/amd64 "$repo@$digest"
+            echo "$target=$repo@$digest" >> "$GITHUB_OUTPUT"
+            echo "Verified $image — $repo@$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  verify:
+    concurrency: rag-feature-ngrok
+    name: K3s live checks
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/ngrok-blue-green-deployment' &&
+      github.event.head_commit.message == 'verify-k3s'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.35.0
+      - name: Prepare Nginx for private routing
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx apache2-utils
+          sudo systemctl stop nginx
+          mkdir -p "$RUNNER_TEMP/nginx-test"
+          /usr/sbin/nginx -t -p "$RUNNER_TEMP/nginx-test/" -c "$PWD/nginx/nginx.conf" -e stderr
+          node --check scripts/chat-gateway.cjs
+      - name: Verify K3s and prepare monitoring
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_IMAGE: ${{ needs.publish.outputs.api }}
+          CHAT_IMAGE: ${{ needs.publish.outputs.chat }}
+          PREVIEW_CHAT_KEY: ${{ secrets.PREVIEW_CHAT_KEY }}
+          PREVIEW_GROQ_KEY: ${{ secrets.PREVIEW_GROQ_KEY }}
+          PREVIEW_WEB_PASSWORD: ${{ secrets.PREVIEW_WEB_PASSWORD }}
+          ENABLE_BLUE_GREEN: ${{ vars.ENABLE_BLUE_GREEN }}
+          ARGO_OPERATOR_PASSWORD: ${{ vars.ENABLE_BLUE_GREEN == 'true' && secrets.ARGO_OPERATOR_PASSWORD || '' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: bash scripts/preview.sh start
+      - name: Install ngrok agent
+        run: bash scripts/ngrok.sh install
+      - name: Verify three protected ngrok routes
+        env:
+          NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+        run: bash scripts/ngrok.sh start
+      - name: Save monitoring reports
+        id: reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: monitoring-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reports/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Keep preview online for 15 minutes
+        run: bash scripts/preview.sh hold
+      - name: Stop preview and link report
+        if: always()
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+        run: bash scripts/preview.sh stop
+
+  links:
+    name: Preview links
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/ngrok-blue-green-deployment' &&
+      github.event.head_commit.message == 'verify-k3s'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Show live URLs on run summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLE_BLUE_GREEN: ${{ vars.ENABLE_BLUE_GREEN }}
+        run: bash scripts/links.sh

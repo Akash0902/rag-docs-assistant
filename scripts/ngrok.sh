@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ ${GITHUB_REF:-} == refs/heads/feature && ${GITHUB_EVENT_NAME:-} == push &&
+[[ ( ${GITHUB_REF:-} == refs/heads/feature || ${GITHUB_REF:-} == refs/heads/ngrok-blue-green-deployment ) && ${GITHUB_EVENT_NAME:-} == push &&
    ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_ACTIONS:-} == true ]] || exit 2
 state="${RUNNER_TEMP:?}/preview.state"
 out="$RUNNER_TEMP/reports"

@@ -2,22 +2,6 @@
 
 Use this guide for trigger and branch settings. It supersedes earlier instructions about main-only workflows, separate test stacks and manual workflow buttons. There is one GitHub repository, one AWS account, one bootstrap stack and one Terraform state. No new account is needed. Terraform still uses the existing VPC and subnet inputs.
 
-## Install on feature
-
-Start with a clean working tree. Extract this ZIP into the repository root, preserving .github and infra. It updates workflow files and the bootstrap template. Leave other application files in place. Remove the previous tracked workflow wrappers and guide in this same commit. Review any local changes before removing files.
-
-```powershell
-git switch feature
-git rm --ignore-unmatch -- .github/workflows/sandbox.yml .github/workflows/release.yml infra/bootstrap/sandbox.yaml SANDBOX.md
-Get-ChildItem .github\workflows -File
-git add -- .github/workflows/ci.yml .github/workflows/infrastructure.yml .github/workflows/deploy.yml infra/bootstrap/github-aws.yaml WORKFLOWS.md
-git diff --cached --stat
-git commit -m "Run CI and publish images directly from feature"
-git push origin feature
-```
-
-Only ci.yml, infrastructure.yml and deploy.yml should remain in the workflows folder. If obsolete files were extracted but never tracked, move those copies outside the repository before staging. No changes to the Python setup, .env or local cache are required.
-
 ## Run behavior
 
 | Event | Behavior |

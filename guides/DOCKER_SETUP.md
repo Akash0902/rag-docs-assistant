@@ -1,6 +1,6 @@
 # Docker on Ubuntu EC2
 
-Provision the host through [AWS infrastructure](infra/README.md). In VS Code Remote SSH open your checkout on the host or clone the private repository using your own Git credentials. Run from the repository root on Ubuntu.
+Provision the host through [AWS infrastructure](../infra/README.md). In VS Code Remote SSH open your checkout on the host or clone the private repository using your own Git credentials. Run from the repository root on Ubuntu.
 
 ```bash
 umask 077

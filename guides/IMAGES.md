@@ -1,14 +1,6 @@
 # Nova image generation
 
-Overlay for Nova AI, with or without the previous vision patch. Use on a clean feature checkout. Extract over the project root. Matching files are replaced. No workflow file is overwritten.
-
-## GitHub Actions
-
-Add OPENAI_API_KEY as a repository Actions secret with access to GPT Image 2. For a trusted feature push only, add the following line inside the env block alongside PREVIEW_GROQ_KEY on the step running bash scripts/preview.sh start in .github/workflows/ci.yml.
-
-    OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-
-Keep the same indentation as PREVIEW_GROQ_KEY. Never paste a real key into YAML or chat. Keep the key out of the browser, Docker build, and pull-request jobs. For local Compose, put the key in your untracked .env and use the compose.nova.yaml override. If unset, regular chat and vision still work and generation returns a configuration error.
+Image generation is optional. CI already passes OPENAI_API_KEY to the server. Leave it unset to keep generation disabled. Local Compose reads the key from the private .env file when the Nova override is used.
 
 ## Usage and billing
 

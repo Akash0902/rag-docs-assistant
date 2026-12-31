@@ -1,55 +1,60 @@
-# Nova full stack with Argo CD
+# Nova AI
 
-Start with [START-HERE.md](START-HERE.md) for the integrated React, FastAPI and K3s blue–green demo. The Streamlit instructions below describe the earlier local client. No installer is required.
+Nova combines a React chat workspace with FastAPI, Groq and optional retrieval from DevOps runbooks. Open **Nova.code-workspace** in VS Code for a compact Explorer. Open the folder directly to see the original client and local caches.
 
-# DevOps Docs Assistant
+## Find the right code
 
-Ask about Docker, Linux, Kubernetes or GitHub Actions. Streamlit sends each question to FastAPI. MiniLM runs locally through ONNX Runtime and retrieves five candidate passages from Qdrant. Below the similarity threshold the API declines the question. Otherwise Groq selects evidence and the API checks the returned quotes and chunk IDs before displaying them.
+| Task | Where to look |
+| --- | --- |
+| Edit the chat UI | [React](web/src/main.jsx) and [styles](web/src/style.css) |
+| Change accounts, chat history or file handling | [Nova server](nova_server.py) |
+| Change answers, retrieval or metrics | [API](app/api.py), [ingestion](ingestion/ingest.py) and [metrics](app/metrics.py) |
+| Update indexed knowledge | [Runbooks](docs/) only. Ingestion scans Markdown and text recursively. Keep setup notes in guides/. |
+| Check CI or temporary previews | [ngrok branch](.github/workflows/nova-ngrok.yml), [CI](.github/workflows/ci.yml), [preview](scripts/preview.sh) and [verification](scripts/verify.sh) |
+| Change release routing | [Argo Rollouts chart](platform/chart/) and [router](platform/router.conf) |
+| Manage infrastructure | [Terraform](infra/README.md), [Kubernetes](k8s/README.md) and [monitoring](monitoring/grafana/README.md) |
+| Run the original Streamlit client | [Legacy instructions](guides/CHAT_SETUP.md). The client and original architecture diagrams live in legacy/. |
 
-![Step-by-step delivery and request paths](architecture/rag-docs-architecture.png)
+## Run Nova
 
-The diagram records the original plan. The deployment code is included here. A successful cloud run still needs to be verified in your account.
+For local development follow [Docker Compose with persistent history](guides/local.md). For a temporary GitHub Actions deployment follow [K3s and Argo CD](guides/preview.md). The preview workflow expects a push to feature or ngrok-blue-green-deployment with the exact commit message `verify-k3s`. It publishes images and opens a password-protected ngrok preview. Use test data only.
 
-## 1 • Run on Windows without Docker
+The two frontend images use the same commit and different release markers. The preview shares sessions, data and the API with the live frontend. Promotion changes which pods receive live traffic. The temporary cluster disappears when the job ends.
 
-Use a clean directory to keep your existing project intact. Open the extracted folder containing pyproject.toml in VS Code. Install Python 3.12 x64 and uv. In a new PowerShell terminal run the following.
+## Check changes locally
+
+Use Python 3.12, uv and Node 24. Run from the repository root.
 
 ```powershell
-py -3.12 scripts\setup.py
-notepad .env
-```
-
-Setup installs both extras with uv.lock, creates an APP_API_KEY if missing and saves the sample threshold in .env. Add a [Groq key](https://console.groq.com/keys) to GROQ_API_KEY for chat. Use a new APP_API_KEY if you previously shared it. Never commit .env. Shell variables override the file. Close an old terminal if it has stale settings.
-
-```powershell
+uv sync --locked --all-extras
+uv run --locked --all-extras ruff check .
 uv run --locked --all-extras python -m pytest -q
-uv run --locked --all-extras python -m ingestion.ingest preflight
-uv run --locked --all-extras python -m ingestion.ingest ingest
-uv run --locked --all-extras python -m ingestion.ingest evaluate
-uv run --locked --all-extras python -m ingestion.ingest search "How do I troubleshoot Kubernetes CrashLoopBackOff?"
-uv run --locked --all-extras python -m uvicorn app.api:app --host 127.0.0.1 --port 8000
+npm --prefix web ci
+npm --prefix web run build
 ```
 
-The first preflight downloads the pinned tokenizer and ONNX model. In a second terminal in the same folder start chat.
+For the original Windows API setup run `py -3.12 scripts/setup.py` and follow the [API guide](guides/API_SETUP.md). Keep .env, keys, chat databases and .rag-data outside version control. To share source from a reviewed commit use `git archive --format=zip -o ../nova-source.zip HEAD`.
 
-```powershell
-uv run --locked --all-extras python -m streamlit run chat.py --server.address 127.0.0.1 --server.port 8501
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser --> Gateway[ngrok and authenticated gateway]
+  Gateway --> Live[nova-live]
+  Gateway --> Preview[nova-preview]
+  Live --> UI[React release pods]
+  Preview --> UI
+  Gateway --> Nova[Nova server]
+  Nova --> DB[(Chat history)]
+  Nova --> API[FastAPI]
+  API --> Q[(Qdrant)]
+  API --> Groq
+  Prometheus --> API
+  Grafana --> Prometheus
+  Argo[Argo CD and Rollouts] -.-> Live
+  Argo -.-> Preview
 ```
 
-Open [chat](http://127.0.0.1:8501), [API docs](http://127.0.0.1:8000/docs) or [health](http://127.0.0.1:8000/health). The API root redirects to Swagger UI. Restart only the last two commands on subsequent days. Embedded Qdrant needs exclusive access. Stop the API before reindexing or evaluating.
+## Additional guides
 
-## 2 • Verify retrieval and answers
-
-The supplied Windows run indexed 5 files into 18 chunks. Repeating ingest found 18 existing and 0 new. Recall@5 was 1.0 on the initial evaluation, with threshold 0.251786. This measures source retrieval on that small set. When changing docs, reingest, evaluate, check independent questions and update the threshold in .env and k8s/configmap.yaml as appropriate. Do not put operations guides or credentials in docs/. Eligible questions and excerpts go to Groq.
-
-Ask about CrashLoopBackOff and inspect the quote from troubleshooting.md. Try a cake recipe and expect insufficient_context. See [API behavior](API_SETUP.md) and [chat controls](CHAT_SETUP.md).
-
-## 3 • Deliver through GitHub
-
-1. Create a private repository on main. Review the files before committing. Keep private documents out of a public registry because the API image contains docs/. Give Actions package write access for publishing.
-2. [Bootstrap AWS and provision Ubuntu](infra/README.md). GitHub Actions runs Terraform from infra/. The EC2 host installs Docker at first boot. Review the plan and manually dispatch apply. EKS is optional and incurs additional charges.
-3. [Run Compose on EC2](DOCKER_SETUP.md). Windows needs only SSH. Application CI runs tests, lint and a dependency audit, builds two images on main, scans with Trivy and publishes commit tags and digest references to GHCR.
-4. [Deploy Kubernetes](k8s/README.md) using Minikube or EKS. After administrator setup, dispatch Deploy to EKS using the two digest references. Enable automatic releases only after a successful smoke test.
-5. [Set up monitoring](monitoring/grafana/README.md) and verify the dashboard, alerts and rollback. See [design decisions](DECISIONS.md) and [file inventory](REPO_STRUCTURE.txt).
-
-CloudFormation setup, account credentials, repository variables, DNS, hosted monitoring and first cluster access require operator configuration. No live credentials or cloud state are included.
+[Workflow settings](guides/WORKFLOWS.md) · [EC2 Docker](guides/DOCKER_SETUP.md) · [EC2 K3s](guides/K3S.md) · [Optional images](guides/IMAGES.md) · [Original design notes](guides/DECISIONS.md)

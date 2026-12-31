@@ -1,6 +1,6 @@
 # DevOps Docs Assistant chat
 
-Run setup from README.md first. The interface uses the existing local API and its APP_API_KEY. It reads the key on the server. Questions are independent, and chat history lives in the browser's Streamlit session. Clear chat removes the displayed session history.
+Follow the local API guide first. The interface uses the existing local API and its APP_API_KEY. It reads the key on the server. Questions are independent, and chat history lives in the browser's Streamlit session. Clear chat removes the displayed session history.
 
 ## Windows PowerShell
 
@@ -8,7 +8,7 @@ Keep the API open on 127.0.0.1:8000. In a second PowerShell terminal run:
 
 ```powershell
 cd D:\rag-docs-assistant
-uv run --locked --extra backend --extra frontend python -m streamlit run chat.py --server.address 127.0.0.1 --server.port 8501
+uv run --locked --extra backend --extra frontend python -m streamlit run legacy/chat.py --server.address 127.0.0.1 --server.port 8501
 ```
 
 Open http://127.0.0.1:8501 and ask “How do I troubleshoot Kubernetes CrashLoopBackOff?” Click View sources beneath the answer to see the exact passage, filename, similarity score and chunk ID. Try “How do I bake a chocolate cake?” to exercise the insufficient-context response.

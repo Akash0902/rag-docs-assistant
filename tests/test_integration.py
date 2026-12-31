@@ -9,7 +9,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.api import GroqProvider, Runtime, create_app
-from chat import ask
+from legacy.chat import ask
 
 
 class ApplicationTests(unittest.TestCase):

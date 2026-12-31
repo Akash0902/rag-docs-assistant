@@ -1,0 +1,27 @@
+{
+  "folders": [{"path": "."}],
+  "settings": {
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/.pytest_cache": true,
+      "**/.ruff_cache": true,
+      "**/.venv": true,
+      "**/.rag-data": true,
+      "**/.terraform": true,
+      "**/node_modules": true,
+      "web/dist": true,
+      "legacy": true,
+      ".streamlit": true,
+      "repo-structure.txt": true
+    },
+    "explorer.fileNesting.enabled": true,
+    "explorer.fileNesting.expand": false,
+    "explorer.fileNesting.patterns": {
+      "Dockerfile": "Dockerfile.dockerignore, .dockerignore, start-api.sh",
+      "compose.yaml": "compose.nova.yaml",
+      "pyproject.toml": "uv.lock",
+      "package.json": "package-lock.json",
+      "README.md": "Nova.code-workspace, .gitattributes, .gitignore, .env.example"
+    }
+  }
+}

@@ -8,7 +8,6 @@
 !ingestion/*.py
 !docs/
 !docs/**
-!chat.py
 !start-api.sh
 
 !nova_server.py

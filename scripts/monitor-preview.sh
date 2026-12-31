@@ -2,7 +2,8 @@
 # Use with a cluster administrator context on the intended K3s host only.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
-   ${GITHUB_REF:-} == refs/heads/feature && ${KUBECONFIG:-} == "${RUNNER_TEMP:?}"/verify.*/config ]]
+   ( ${GITHUB_REF:-} == refs/heads/feature || ${GITHUB_REF:-} == refs/heads/ngrok-blue-green-deployment ) &&
+   ${GITHUB_EVENT_NAME:-} == push && ${KUBECONFIG:-} == "${RUNNER_TEMP:?}"/verify.*/config ]]
 cd "$(dirname "$0")/.."
 kubectl -n rag-docs get service api >/dev/null
 k=(kubectl -n monitoring)

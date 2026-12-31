@@ -9,8 +9,8 @@ fi
 : "${RUNNER_TEMP:?}" "${GH_TOKEN:?}" "${API_IMAGE:?}" "${CHAT_IMAGE:?}"
 : "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}" "${GITHUB_ACTOR:?}" "${GITHUB_STEP_SUMMARY:?}"
 umask 077
-[[ ${GITHUB_REF:-} == refs/heads/feature && ${GITHUB_EVENT_NAME:-} == push ]] || {
-  echo "::error::This test runs only on feature pushes."
+[[ ( ${GITHUB_REF:-} == refs/heads/feature || ${GITHUB_REF:-} == refs/heads/ngrok-blue-green-deployment ) && ${GITHUB_EVENT_NAME:-} == push ]] || {
+  echo "::error::This test runs only on feature or ngrok-blue-green-deployment pushes."
   exit 1
 }
 : "${PREVIEW_WEB_PASSWORD:?}" "${PREVIEW_CHAT_KEY:?}" "${PREVIEW_GROQ_KEY:?}"

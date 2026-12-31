@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 
-from chat import ChatError, ask, display_text, main, render, transcript
+from legacy.chat import ChatError, ask, display_text, main, render, transcript
 
 CITATION = {"source": "linux.md", "chunk_id": "linux-1", "quote": "Run df -h.", "score": 0.73}
 ANSWER = {"status": "answered", "answer": "[1] Run df -h.", "citations": [CITATION]}
@@ -78,7 +78,7 @@ class ChatTests(unittest.TestCase):
         ui.columns.side_effect = lambda n: [MagicMock() for _ in range(n)]
         ui.chat_input.return_value = None
         with patch.dict("sys.modules", streamlit=ui), patch.dict("os.environ", APP_API_KEY="test"), \
-                patch("chat.ask", return_value=ANSWER) as send:
+                patch("legacy.chat.ask", return_value=ANSWER) as send:
             main()
             self.assertEqual(send.call_count, 1)
             self.assertIn("CrashLoopBackOff", send.call_args.args[0])

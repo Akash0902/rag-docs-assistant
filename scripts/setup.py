@@ -92,7 +92,7 @@ def main():
         "evaluate": ["ingestion.ingest", "evaluate"],
         "search": ["ingestion.ingest", "search"],
         "api": ["uvicorn", "app.api:app", "--host", "127.0.0.1", "--port", "8000"],
-        "chat": ["streamlit", "run", "chat.py", "--server.address", "127.0.0.1",
+        "chat": ["streamlit", "run", "legacy/chat.py", "--server.address", "127.0.0.1",
                  "--server.port", "8501"],
     }
     if action not in commands:
