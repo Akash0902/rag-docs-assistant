@@ -51,6 +51,44 @@ cdctl create secret generic nova-git --from-literal=type=git --from-literal=url=
 rm "$work/git-token"
 cdctl label secret nova-git argocd.argoproj.io/secret-type=repository
 kubectl -n argo-rollouts rollout status deploy/argo-rollouts --timeout=4m
+step 'Wait for Argo CD Redis'
+redis_status() {
+  cdctl --request-timeout=10s get pods -l app.kubernetes.io/name=argocd-redis -o json |
+    jq -r '.items[] | .metadata.name as $pod |
+      (.status.initContainerStatuses[]?, .status.containerStatuses[]?) |
+      [$pod, .image, (.state.waiting.reason // .state.terminated.reason // "running"),
+       (.state.waiting.message // "")] | @tsv' |
+    sed -E 's#https?://[^[:space:]]+#<registry-url>#g'
+}
+redis_import() {
+  local image=$1
+  echo "Retrying the configured Redis image through runner Docker: $image"
+  timeout 90 docker pull --platform linux/amd64 "$image" || return 1
+  docker image save --platform linux/amd64 -o "$work/redis.tar" "$image" || return 1
+  docker cp "$work/redis.tar" "$node:$agent/redis.tar" || return 1
+  docker exec "$node" mv "$agent/redis.tar" "$agent/images/redis.tar" || return 1
+  rm -f "$work/redis.tar"
+  retry 60 docker exec "$node" k3s crictl inspecti "$image" >/dev/null 2>&1 || return 1
+  cdctl rollout restart deploy/argocd-redis
+}
+if ! cdctl rollout status deploy/argocd-redis --timeout=90s; then
+  redis_status || true
+  # Retry only the exact image from the installed Deployment on a confirmed pull error.
+  redis_image=$(cdctl get deploy argocd-redis -o json |
+    jq -r '.spec.template.spec.containers[0] | select(.imagePullPolicy=="IfNotPresent") | .image')
+  if [[ -n $redis_image && $redis_image != -* ]] &&
+     cdctl get pods -l app.kubernetes.io/name=argocd-redis -o json |
+       jq -e --arg img "$redis_image" 'any(.items[].status.containerStatuses[]?;
+          .image==$img and (.state.waiting.reason=="ImagePullBackOff" or .state.waiting.reason=="ErrImagePull"))' >/dev/null; then
+    redis_import "$redis_image" || echo '::warning::Docker fallback incomplete. Waiting for Kubernetes retries.'
+  fi
+  if ! cdctl rollout status deploy/argocd-redis --timeout=150s; then
+    redis_status || true
+    echo '::error::Argo CD Redis unavailable. Check the image and waiting reason above before retrying.'
+    exit 1
+  fi
+fi
+step 'Wait for Argo CD servers'
 for target in deploy/argocd-repo-server deploy/argocd-server statefulset/argocd-application-controller; do
   cdctl rollout status "$target" --timeout=5m
 done
