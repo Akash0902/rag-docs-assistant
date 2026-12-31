@@ -2,9 +2,32 @@
 # Sourced only during a trusted K3s verification, before opening the public tunnel.
 step 'Build isolated Nova frontend releases'
 for color in blue green; do
-  docker build -f platform/Dockerfile -t "nova-ui:$color" --build-arg "COLOR=$color" web
+  docker build --platform linux/amd64 --provenance=false -f platform/Dockerfile -t "nova-ui:$color" --build-arg "COLOR=$color" web
 done
-docker save --platform linux/amd64 nova-ui:blue nova-ui:green | docker exec -i "$node" k3s ctr images import --platform linux/amd64 -
+step 'Import Blue and Green into K3s'
+# Stage outside the watched directory on the same filesystem. Publish only complete archives.
+agent=/var/lib/rancher/k3s/agent
+docker exec "$node" mkdir -p "$agent/images"
+for color in blue green; do
+  archive="nova-ui-$color.tar"
+  docker image save --platform linux/amd64 -o "$work/$archive" "nova-ui:$color"
+  docker cp "$work/$archive" "$node:$agent/$archive"
+  docker exec "$node" mv "$agent/$archive" "$agent/images/$archive"
+  rm -f "$work/$archive"
+done
+nova_images_ready() {
+  kubectl --request-timeout=8s get nodes -o json |
+    jq -e 'any(.items[];
+      [.status.images[]?.names[]? | sub("^docker.io/library/";"") | sub("^library/";"")] as $tags |
+      ($tags | index("nova-ui:blue")) != null and ($tags | index("nova-ui:green")) != null
+    )' >/dev/null
+}
+if ! retry 180 nova_images_ready; then
+  echo '::error::K3s did not report both Nova images within 180 seconds.'
+  kubectl get nodes -o json | jq -r '.items[].status.images[]?.names[]? | select(contains("nova-ui"))' || true
+  exit 1
+fi
+echo 'Verified on the K3s node: nova-ui:blue and nova-ui:green'
 step 'Install Argo CD and Argo Rollouts'
 curl -fsSL --retry 3 https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml -o "$work/cd.yaml"
 curl -fsSL --retry 3 https://github.com/argoproj/argo-rollouts/releases/download/v1.11.0/install.yaml -o "$work/roll.yaml"
